@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>O-UVC | Hybrid Quantum-Classical Portfolio Optimization</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">O-UVC</div>
+        <div>
+          <h1>Hybrid Quantum–Classical Portfolio Optimization</h1>
+          <p class="subtitle">Research &amp; Decision-Support Platform • Informational Only (No Live Orders / No Return Guarantees)</p>
+        </div>
+      </div>
+      <div class="topbar-controls">
+        <div class="control-group">
+          <label for="projectSelect">Project</label>
+          <select id="projectSelect"></select>
+        </div>
+        <button id="newProjectBtn" class="btn btn-secondary">+ New Project</button>
+        <button id="saveProjectBtn" class="btn btn-primary">Save Project</button>
+      </div>
+    </header>
+
+    <section class="status-ribbon" id="statusRibbon">
+      <div class="ribbon-item"><span class="label">Provider</span><span id="metaProvider" class="val">—</span></div>
+      <div class="ribbon-item"><span class="label">Feed Status</span><span id="metaDelay" class="badge badge-info">—</span></div>
+      <div class="ribbon-item"><span class="label">Benchmark</span><span id="metaBenchmark" class="val">—</span></div>
+      <div class="ribbon-item"><span class="label">Actual Window</span><span id="metaWindow" class="val">—</span></div>
+      <div class="ribbon-item"><span class="label">Observations</span><span id="metaObs" class="val">—</span></div>
+      <div class="ribbon-item"><span class="label">Last Refresh</span><span id="metaRefresh" class="val">—</span></div>
+    </section>
+
+    <nav class="tab-nav" id="tabNav">
+      <button class="tab-btn active" data-tab="universe">1. Universe &amp; Data</button>
+      <button class="tab-btn" data-tab="analytics">2. Financial Analytics</button>
+      <button class="tab-btn" data-tab="constraints">3. Constraints &amp; Run</button>
+      <button class="tab-btn" data-tab="results">4. Results &amp; QAOA</button>
+      <button class="tab-btn" data-tab="backtest">5. Walk-Forward Backtest</button>
+      <button class="tab-btn" data-tab="history">6. Run History &amp; Audit</button>
+    </nav>
+
+    <main class="main-content">
+      <!-- TAB 1: UNIVERSE & DATA -->
+      <section class="tab-panel active" id="tab-universe">
+        <div class="grid-2">
+          <div class="card">
+            <h2>Project Settings &amp; Market Data Configuration</h2>
+            <div class="form-grid">
+              <div>
+                <label for="projName">Project Name</label>
+                <input id="projName" type="text" placeholder="Portfolio Research Project" />
+              </div>
+              <div>
+                <label for="benchmarkSelect">Benchmark Index / ETF</label>
+                <select id="benchmarkSelect">
+                  <option value="SPY">SPY (S&amp;P 500 ETF)</option>
+                  <option value="QQQ">QQQ (Nasdaq 100 ETF)</option>
+                  <option value="IWM">IWM (Russell 2000 ETF)</option>
+                </select>
+              </div>
+              <div>
+                <label for="providerSelect">Market-Data Provider</label>
+                <select id="providerSelect">
+                  <option value="local_research">Local Research Dataset (Deterministic EOD)</option>
+                  <option value="polygon">Polygon.io (REST API — Delayed / Real-Time Licensed)</option>
+                  <option value="tiingo">Tiingo (REST API — Corporate-Action Adjusted EOD)</option>
+                  <option value="yahoo_finance">Yahoo Finance (Delayed / EOD Research)</option>
+                </select>
+              </div>
+              <div>
+                <label for="autoRefreshSelect">Market Refresh Schedule (Recalculates Financial Beta)</label>
+                <select id="autoRefreshSelect">
+                  <option value="0" selected>Manual Refresh Only</option>
+                  <option value="30">Every 30 seconds</option>
+                  <option value="60">Every 60 seconds</option>
+                  <option value="300">Every 5 minutes</option>
+                </select>
+              </div>
+              <div>
+                <label for="periodSelect">Historical Period Selector</label>
+                <select id="periodSelect">
+                  <option value="1w">1 week (~latest trading sessions)</option>
+                  <option value="1m">1 month</option>
+                  <option value="3m">3 months</option>
+                  <option value="6m">6 months</option>
+                  <option value="1y" selected>1 year</option>
+                  <option value="2y">2 years</option>
+                  <option value="5y">5 years</option>
+                  <option value="custom">Custom range</option>
+                </select>
+              </div>
+              <div id="customDatesRow" class="hidden span-2 two-cols">
+                <div>
+                  <label for="customStart">Start Date</label>
+                  <input id="customStart" type="date" value="2025-01-01" />
+                </div>
+                <div>
+                  <label for="customEnd">End Date</label>
+                  <input id="customEnd" type="date" value="2026-12-04" />
+                </div>
+              </div>
+              <div>
+                <label for="returnMethod">Return Method</label>
+                <select id="returnMethod">
+                  <option value="simple">Simple Returns</option>
+                  <option value="log">Log Returns</option>
+                </select>
+              </div>
+              <div>
+                <label for="riskFreeRate">Risk-Free Rate (Annualized)</label>
+                <input id="riskFreeRate" type="number" step="0.005" min="0" max="0.25" value="0.04" />
+              </div>
+            </div>
+            <div class="btn-row">
+              <button id="refreshDataBtn" class="btn btn-primary">Fetch &amp; Align Market Data</button>
+              <button id="exportStocksCsvBtn" class="btn btn-secondary">Export Stock Analytics CSV</button>
+            </div>
+            <div id="dataWarningsBox" class="alert-stack"></div>
+
+            <div class="info-panel" style="margin-top:14px">
+              <div class="card-header-row" style="margin-bottom:8px">
+                <strong>Server-Side Connections (IBM Quantum &amp; Market-Data Keys)</strong>
+                <span id="credStatusBadges" class="hint" style="margin:0">Checking server status...</span>
+              </div>
+              <p class="hint">Keys are sent via POST to server memory only and are never stored in browser storage or returned in responses.</p>
+              <div class="form-grid">
+                <div>
+                  <label for="credIbmToken">IBM Quantum API Token</label>
+                  <input id="credIbmToken" type="password" placeholder="Optional IBM Quantum token" autocomplete="off" />
+                </div>
+                <div>
+                  <label for="credIbmInstance">IBM Instance / CRN</label>
+                  <input id="credIbmInstance" type="text" placeholder="Optional crn:... or hub/group/project" />
+                </div>
+                <div>
+                  <label for="credIbmChannel">IBM Channel</label>
+                  <select id="credIbmChannel">
+                    <option value="ibm_quantum_platform" selected>ibm_quantum_platform</option>
+                    <option value="ibm_cloud">ibm_cloud</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="credPolygonKey">Polygon.io API Key</label>
+                  <input id="credPolygonKey" type="password" placeholder="Optional POLYGON_API_KEY" autocomplete="off" />
+                </div>
+                <div>
+                  <label for="credTiingoKey">Tiingo API Key</label>
+                  <input id="credTiingoKey" type="password" placeholder="Optional TIINGO_API_KEY" autocomplete="off" />
+                </div>
+                <div>
+                  <label for="credPolygonRealtime">Polygon Real-Time Licensed?</label>
+                  <select id="credPolygonRealtime">
+                    <option value="false" selected>No (Label as Delayed / EOD)</option>
+                    <option value="true">Yes (Real-Time Licensed)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="btn-row">
+                <button id="saveCredsBtn" class="btn btn-secondary btn-sm">Apply Server Credentials</button>
+                <button id="clearCredsBtn" class="btn btn-danger btn-sm">Clear Session Overrides</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>Stock Universe Selection</h2>
+            <div class="search-row">
+              <input id="stockSearchInput" type="text" placeholder="Search ticker or company (e.g. AAPL, Healthcare, NEWCO, OLDCO, FB)..." />
+              <input id="directTickerInput" type="text" placeholder="Add symbol(s) comma-separated" />
+              <button id="addDirectTickerBtn" class="btn btn-secondary">Add</button>
+            </div>
+            <div class="upload-row">
+              <label class="file-label">
+                Import CSV Ticker List:
+                <input id="csvFileInput" type="file" accept=".csv,.txt" />
+              </label>
+              <span class="hint">Supports single-column or <code>ticker</code>/<code>symbol</code> header CSV</span>
+            </div>
+
+            <h3>Selected Universe (<span id="selectedCount">0</span>)</h3>
+            <div id="selectedChips" class="chip-container"></div>
+
+            <h3>Catalog Search Results</h3>
+            <div class="table-wrap short-table">
+              <table>
+                <thead>
+                  <tr><th>Ticker</th><th>Company</th><th>Sector</th><th>Exchange</th><th>Status</th><th>Action</th></tr>
+                </thead>
+                <tbody id="catalogTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Trading Calendar Alignment &amp; Missing-Observation Report</h2>
+          <p class="hint">A selected window is a requested date range; trading sessions are aligned strictly to the benchmark calendar without synthetic forward-filling.</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Ticker</th><th>Available Sessions</th><th>Expected Sessions</th><th>Coverage %</th><th>Included</th><th>Explanation</th></tr>
+              </thead>
+              <tbody id="missingReportBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: FINANCIAL ANALYTICS -->
+      <section class="tab-panel" id="tab-analytics">
+        <div class="kpi-grid" id="analyticsKpis"></div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h2>Normalized Price Performance (Base = 100)</h2>
+            <div id="priceChartContainer" class="chart-box"></div>
+          </div>
+          <div class="card">
+            <h2>Correlation Matrix</h2>
+            <div id="correlationContainer" class="corr-box"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header-row">
+            <h2>Stock Analytics &amp; Financial Beta (O-UVC Calculated vs Provider)</h2>
+            <button id="toggleFormulasBtn" class="btn btn-secondary btn-sm">Formulas &amp; Assumptions</button>
+          </div>
+          <div id="formulasPanel" class="info-panel hidden"></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Ticker</th><th>Sector</th><th>Last Price</th><th>Cum. Return</th><th>Ann. Return</th>
+                  <th>Ann. Vol</th><th>Downside Dev</th><th>Sharpe</th><th>Max DD</th>
+                  <th>O-UVC Financial Beta</th><th>Provider Beta</th><th>Avg Daily $ Vol (M)</th>
+                </tr>
+              </thead>
+              <tbody id="analyticsTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: CONSTRAINTS & RUN -->
+      <section class="tab-panel" id="tab-constraints">
+        <div class="grid-2">
+          <div class="card">
+            <h2>Portfolio Model &amp; Hard Constraints</h2>
+            <div class="form-grid">
+              <div>
+                <label for="cardMode">Cardinality Rule</label>
+                <select id="cardMode">
+                  <option value="exact" selected>Exact K Stocks</option>
+                  <option value="range">Range [Min K, Max K]</option>
+                </select>
+              </div>
+              <div id="exactKWrap">
+                <label for="exactK">Exact K</label>
+                <input id="exactK" type="number" min="1" max="50" value="3" />
+              </div>
+              <div id="rangeKWrap" class="hidden two-cols">
+                <div>
+                  <label for="minK">Min K</label>
+                  <input id="minK" type="number" min="1" max="50" value="2" />
+                </div>
+                <div>
+                  <label for="maxK">Max K</label>
+                  <input id="maxK" type="number" min="1" max="50" value="4" />
+                </div>
+              </div>
+              <div>
+                <label for="riskLambda">Risk Aversion (&lambda;)</label>
+                <input id="riskLambda" type="number" step="0.1" min="0" max="50" value="0.5" />
+              </div>
+              <div>
+                <label for="maxPerSector">Max Stocks per Sector</label>
+                <input id="maxPerSector" type="number" min="1" max="20" placeholder="Optional" />
+              </div>
+              <div>
+                <label for="maxPortBeta">Max Portfolio Financial Beta</label>
+                <input id="maxPortBeta" type="number" step="0.05" min="0.1" max="5" placeholder="Optional (e.g. 1.25)" />
+              </div>
+              <div>
+                <label for="maxStockVol">Max Single-Stock Volatility</label>
+                <input id="maxStockVol" type="number" step="0.02" min="0.05" max="2" placeholder="Optional (e.g. 0.40)" />
+              </div>
+              <div>
+                <label for="minLiquidity">Min Avg Daily $ Vol (M)</label>
+                <input id="minLiquidity" type="number" step="1" min="0" placeholder="Optional" />
+              </div>
+              <div>
+                <label for="mandatoryInput">Mandatory Tickers (comma-sep)</label>
+                <input id="mandatoryInput" type="text" placeholder="e.g. AAPL" />
+              </div>
+              <div>
+                <label for="excludedInput">Excluded Tickers (comma-sep)</label>
+                <input id="excludedInput" type="text" placeholder="e.g. NVDA" />
+              </div>
+            </div>
+            <div class="btn-row">
+              <button id="validateConstraintsBtn" class="btn btn-secondary">Validate Mutual Feasibility</button>
+            </div>
+            <div id="constraintValidationOut" class="alert-stack"></div>
+          </div>
+
+          <div class="card">
+            <h2>Solver, QAOA &amp; Capital Allocation Settings</h2>
+            <div class="form-grid">
+              <div>
+                <label for="solverType">Optimization Engine</label>
+                <select id="solverType">
+                  <option value="qaoa_statevector" selected>QAOA (Qiskit Statevector Simulator)</option>
+                  <option value="qaoa_noisy_sim">QAOA (Noisy Simulator)</option>
+                  <option value="qaoa_ibm_runtime">QAOA (IBM Quantum Runtime QPU / Cloud)</option>
+                  <option value="exact_enumeration">Classical Exact Enumeration (2^N)</option>
+                  <option value="simulated_annealing">Classical Simulated Annealing</option>
+                </select>
+              </div>
+              <div>
+                <label for="customGammaInput">Custom QAOA &gamma; Angles (optional)</label>
+                <input id="customGammaInput" type="text" placeholder="e.g. 0.45, 0.70 (length p)" />
+              </div>
+              <div>
+                <label for="customBetaInput">Custom QAOA &beta; Angles (optional)</label>
+                <input id="customBetaInput" type="text" placeholder="e.g. 0.50, 0.25 (length p)" />
+              </div>
+              <div id="ibmOptionsPanel" class="hidden span-2 info-panel" style="margin:4px 0 0">
+                <div class="card-header-row" style="margin-bottom:8px">
+                  <strong>IBM Quantum Runtime Execution Options</strong>
+                  <button id="refreshIbmBackendsBtn" type="button" class="btn btn-secondary btn-sm">Refresh Operational Backends</button>
+                </div>
+                <div class="form-grid">
+                  <div>
+                    <label for="ibmBackendSelect">IBM Backend</label>
+                    <select id="ibmBackendSelect">
+                      <option value="">Auto (Least Busy Operational)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label for="ibmExecMode">Execution Mode</label>
+                    <select id="ibmExecMode">
+                      <option value="warm_start_hardware" selected>Warm-Start Single Hardware Job (Open &amp; Paid)</option>
+                      <option value="session_closed_loop">Interactive Runtime Session (Paid / Dedicated)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label for="ibmWaitMode">Wait Behavior</label>
+                    <select id="ibmWaitMode">
+                      <option value="true" selected>Wait for Result</option>
+                      <option value="false">Submit Async &amp; Poll Job ID</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+              <div>
+                <label for="qaoaDepth">QAOA Depth (p)</label>
+                <input id="qaoaDepth" type="number" min="1" max="6" value="2" />
+              </div>
+              <div>
+                <label for="qaoaShots">Measurement Shots</label>
+                <input id="qaoaShots" type="number" min="64" max="16384" step="64" value="1024" />
+              </div>
+              <div>
+                <label for="qaoaOptimizer">Classical Parameter Optimizer</label>
+                <select id="qaoaOptimizer">
+                  <option value="COBYLA" selected>COBYLA</option>
+                  <option value="Nelder-Mead">Nelder-Mead</option>
+                  <option value="SPSA">SPSA</option>
+                </select>
+              </div>
+              <div>
+                <label for="qaoaMaxIter">Max Optimizer Iterations</label>
+                <input id="qaoaMaxIter" type="number" min="5" max="300" value="35" />
+              </div>
+              <div>
+                <label for="solverSeed">Random Seed</label>
+                <input id="solverSeed" type="number" min="0" max="999999" value="42" />
+              </div>
+              <div>
+                <label for="allocMethod">Stage 2 Allocation Layer</label>
+                <select id="allocMethod">
+                  <option value="equal_weight" selected>Equal Weight (1/K)</option>
+                  <option value="inverse_volatility">Inverse Volatility</option>
+                  <option value="markowitz_mvo">Constrained Markowitz MVO</option>
+                </select>
+              </div>
+              <div>
+                <label for="capitalUsd">Portfolio Capital ($)</label>
+                <input id="capitalUsd" type="number" min="1000" step="1000" value="100000" />
+              </div>
+            </div>
+            <div class="btn-row">
+              <button id="runSingleOptBtn" class="btn btn-primary">Run Selected Optimizer</button>
+              <button id="runCompareBothBtn" class="btn btn-accent">Run Classical Baseline + QAOA Comparison</button>
+            </div>
+            <div id="runProgressBox" class="hint"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: RESULTS & QAOA -->
+      <section class="tab-panel" id="tab-results">
+        <div id="resultsEmptyState" class="card">
+          <p>No optimization run loaded yet. Configure constraints and click <strong>Run Selected Optimizer</strong> or <strong>Run Classical Baseline + QAOA Comparison</strong>.</p>
+        </div>
+
+        <div id="resultsContent" class="hidden">
+          <div id="comparisonBanner" class="card hidden"></div>
+          <div id="runBanner" class="card"></div>
+
+          <div class="card">
+            <div class="card-header-row">
+              <h2>Ranked Feasible Candidate Portfolios (Ranked by Objective Score — Lower is Better)</h2>
+              <div class="btn-row-inline">
+                <button id="exportRunCsvBtn" class="btn btn-secondary btn-sm">Export Candidates CSV</button>
+                <button id="exportRunPdfBtn" class="btn btn-secondary btn-sm">Export PDF Report</button>
+              </div>
+            </div>
+            <p class="hint">Measurement frequency indicates how often a bitstring appeared in quantum/heuristic shots; it is displayed separately from Objective Score and financial quality.</p>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Rank</th><th>Bitstring</th><th>Selected Stocks</th><th>Objective Score</th>
+                    <th>Meas. Count</th><th>Meas. Freq</th><th>Exp. Return</th>
+                    <th>Volatility</th><th>Sharpe</th><th>Financial Beta</th><th>Max DD</th><th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="candidatesTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="drilldownCard" class="card hidden"></div>
+
+          <div class="grid-2">
+            <div class="card">
+              <h2>Measured Bitstring Distribution (Top 12)</h2>
+              <div id="histogramChartBox" class="chart-box"></div>
+            </div>
+            <div class="card">
+              <h2>Infeasible Candidates (Hard Constraint Rejections)</h2>
+              <div class="table-wrap short-table">
+                <table>
+                  <thead><tr><th>Bitstring</th><th>Tickers</th><th>Objective</th><th>Violated Constraints</th></tr></thead>
+                  <tbody id="infeasibleTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div id="qaoaInspectorCard" class="card hidden">
+            <h2>QAOA Circuit, Angle Parameters &amp; Iteration Trace</h2>
+            <p class="hint"><strong>Naming distinction:</strong> <em>QAOA &beta; angle</em> and <em>QAOA &gamma; angle</em> are quantum variational circuit rotation angles, distinct from <em>Financial beta</em> (stock-vs-benchmark risk sensitivity).</p>
+            <div id="qaoaMetaGrid" class="kpi-grid"></div>
+            <div id="ibmJobStatusRow" class="hidden info-panel"></div>
+            <div class="grid-2">
+              <div>
+                <h3>Objective Convergence by Evaluation</h3>
+                <div id="qaoaTraceChart" class="chart-box"></div>
+              </div>
+              <div>
+                <h3>Parameter History (QAOA &gamma; &amp; &beta; Angles)</h3>
+                <div class="table-wrap short-table">
+                  <table>
+                    <thead><tr><th>Eval</th><th>Energy</th><th>QAOA &gamma; Angles</th><th>QAOA &beta; Angles</th></tr></thead>
+                    <tbody id="qaoaAnglesBody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+            <div class="grid-2" style="margin-top:16px">
+              <div>
+                <h3>Parameterized Circuit Diagram</h3>
+                <pre id="circuitDiagramPre" class="code-box"></pre>
+              </div>
+              <div>
+                <h3>OpenQASM Export &amp; QUBO Summary</h3>
+                <pre id="qasmPre" class="code-box"></pre>
+              </div>
+            </div>
+          </div>
+
+          <div id="betaSweepCard" class="card">
+            <h2>QAOA &beta;-Angle Sensitivity Sweep (Changing Quantum &beta; Angles)</h2>
+            <p class="hint">Hold QAOA &gamma; fixed and sweep QAOA &beta; rotation angles across [0, &pi;] on the local simulator or in one batched IBM Quantum Runtime job.</p>
+            <div class="form-grid">
+              <div><label for="sweepGamma">Fixed QAOA &gamma;</label><input id="sweepGamma" type="number" step="0.05" value="0.45" /></div>
+              <div><label for="sweepBetaMin">&beta; Min (rad)</label><input id="sweepBetaMin" type="number" step="0.1" value="0.0" /></div>
+              <div><label for="sweepBetaMax">&beta; Max (rad)</label><input id="sweepBetaMax" type="number" step="0.1" value="3.14" /></div>
+              <div><label for="sweepPoints">Grid Points</label><input id="sweepPoints" type="number" min="3" max="41" value="13" /></div>
+              <div>
+                <label for="sweepTarget">Execution Target</label>
+                <select id="sweepTarget">
+                  <option value="false" selected>Local Statevector Sampler</option>
+                  <option value="true">IBM Quantum Runtime (Batched PUB Job)</option>
+                </select>
+              </div>
+            </div>
+            <div class="btn-row">
+              <button id="runBetaSweepBtn" class="btn btn-accent">Run QAOA &beta;-Angle Sweep</button>
+            </div>
+            <div id="betaSweepOut" style="margin-top:12px"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: WALK-FORWARD BACKTEST -->
+      <section class="tab-panel" id="tab-backtest">
+        <div class="card">
+          <h2>Walk-Forward Historical Backtest (No Look-Ahead Bias)</h2>
+          <p class="hint"><strong>HYPOTHETICAL HISTORICAL SIMULATION:</strong> Rebalance weights at date <em>t</em> are computed strictly from trailing sessions prior to <em>t</em>. Past results do not guarantee future performance.</p>
+          <div class="form-grid">
+            <div>
+              <label for="btTickers">Selected Portfolio Tickers (comma-sep)</label>
+              <input id="btTickers" type="text" value="AAPL, MSFT, PG" />
+            </div>
+            <div>
+              <label for="btPeriod">Backtest Window</label>
+              <select id="btPeriod">
+                <option value="1y">1 year</option>
+                <option value="2y" selected>2 years</option>
+                <option value="5y">5 years</option>
+              </select>
+            </div>
+            <div>
+              <label for="btAlloc">Rebalance Weighting Method</label>
+              <select id="btAlloc">
+                <option value="equal_weight" selected>Equal Weight</option>
+                <option value="inverse_volatility">Inverse Volatility</option>
+                <option value="markowitz_mvo">Trailing Markowitz MVO</option>
+              </select>
+            </div>
+            <div>
+              <label for="btFreq">Rebalance Schedule</label>
+              <select id="btFreq">
+                <option value="weekly">Weekly</option>
+                <option value="monthly" selected>Monthly</option>
+                <option value="quarterly">Quarterly</option>
+              </select>
+            </div>
+            <div>
+              <label for="btTxBps">Transaction Cost (bps)</label>
+              <input id="btTxBps" type="number" min="0" max="200" value="10" />
+            </div>
+            <div>
+              <label for="btSlipBps">Slippage (bps)</label>
+              <input id="btSlipBps" type="number" min="0" max="200" value="5" />
+            </div>
+            <div>
+              <label for="btLookback">Trailing Lookback (days)</label>
+              <input id="btLookback" type="number" min="10" max="252" value="60" />
+            </div>
+          </div>
+          <div class="btn-row">
+            <button id="runBacktestBtn" class="btn btn-primary">Run Walk-Forward Backtest</button>
+          </div>
+        </div>
+        <div id="backtestOutCard" class="card hidden"></div>
+      </section>
+
+      <!-- TAB 6: RUN HISTORY & AUDIT -->
+      <section class="tab-panel" id="tab-history">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header-row">
+              <h2>Saved Optimization Runs (Reproducibility Records)</h2>
+              <button id="refreshHistoryBtn" class="btn btn-secondary btn-sm">Refresh</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Run ID</th><th>Solver</th><th>Best Obj</th><th>Feasible</th><th>Optimum Proof</th><th>Created</th><th>Action</th></tr>
+                </thead>
+                <tbody id="historyTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="card">
+            <h2>System Audit Log</h2>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Timestamp</th><th>Event</th><th>Entity</th><th>Details</th></tr></thead>
+                <tbody id="auditTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

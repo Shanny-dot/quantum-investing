@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: o-uvc
+    runtime: docker
+    plan: starter
+    healthCheckPath: /api/health
+    disk:
+      name: ouvc-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: OUVC_DB_PATH
+        value: /var/data/ouvc.db
+      - key: OUVC_ALLOW_UI_CREDENTIALS
+        value: "false"
+      - key: OUVC_ACCESS_PASSWORD
+        sync: false
+      - key: IBM_QUANTUM_TOKEN
+        sync: false
+      - key: IBM_QUANTUM_INSTANCE
+        sync: false
+      - key: IBM_QUANTUM_CHANNEL
+        value: ibm_quantum_platform
+      - key: POLYGON_API_KEY
+        sync: false
+      - key: OUVC_POLYGON_REALTIME
+        value: "false"
+      - key: TIINGO_API_KEY
+        sync: false
