@@ -1,10 +1,14 @@
 services:
   - type: web
     name: o-uvc
-    runtime: docker
+    runtime: python
     plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /api/health
     envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
       - key: OUVC_DB_PATH
         value: /tmp/ouvc.db
       - key: OUVC_ALLOW_UI_CREDENTIALS

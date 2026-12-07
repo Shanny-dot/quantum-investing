@@ -1,13 +1,3 @@
----
-title: O-UVC Portfolio Optimization
-emoji: 📈
-colorFrom: blue
-colorTo: teal
-sdk: docker
-app_port: 7860
-pinned: false
----
-
 # O-UVC — Hybrid Quantum–Classical Portfolio Optimization Platform
 
 An end-to-end research and decision-support platform implementing the **O-UVC Software Requirements Specification (v1.0)**:
@@ -32,14 +22,17 @@ Open `http://127.0.0.1:8000` in your browser.
 .venv/bin/python -m pytest -v
 ```
 
-## Live Deployment on Hugging Face Spaces (100% Free Docker SDK)
+## Live Deployment on Render (Free Native Python — No Credit Card, No Docker Required)
 
-This repository is pre-configured for **Hugging Face Spaces** (`sdk: docker`, `app_port: 7860`, iframe-safe signed cookie login + HTTP Basic Auth):
-
-1. Create a new **Space** at https://huggingface.co/new-space → choose **Docker** SDK (**Blank** template) and **CPU Basic (Free, 16 GB RAM)**.
-2. In the Space's **Settings -> Variables and secrets**:
-   - Add **Secret** `OUVC_ACCESS_PASSWORD` (recommended so only you can access your deployed app).
-   - Add **Variable** `OUVC_ALLOW_UI_CREDENTIALS` = `false` (locks API keys to server-side Space secrets).
-   - Optionally add **Secrets** for `IBM_QUANTUM_TOKEN`, `IBM_QUANTUM_INSTANCE`, `POLYGON_API_KEY`, `TIINGO_API_KEY`.
-3. Push this repository to the Space's Git URL (`https://huggingface.co/spaces/<HF_USER>/<SPACE_NAME>`).
-4. Once the Space builds, enter your `OUVC_ACCESS_PASSWORD` in the O-UVC login screen to unlock the dashboard.
+1. Push this directory to a GitHub repository (`main` branch).
+2. In https://dashboard.render.com, choose **New + -> Web Service** (or **Blueprint** using `render.yaml`) and connect your GitHub repository.
+3. Select **Runtime: Python 3** and **Instance Type: Free ($0/month)**:
+   - **Build Command:** `pip install -r requirements.txt`
+   - **Start Command:** `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+   - **Environment Variables:**
+     - `PYTHON_VERSION` = `3.12.8`
+     - `OUVC_DB_PATH` = `/tmp/ouvc.db`
+     - `OUVC_ALLOW_UI_CREDENTIALS` = `false`
+     - `OUVC_ACCESS_PASSWORD` = `<your chosen passcode>`
+     - *(Optional)* `IBM_QUANTUM_TOKEN`, `IBM_QUANTUM_INSTANCE`, `POLYGON_API_KEY`, `TIINGO_API_KEY`
+4. Open your `https://<service>.onrender.com` URL and enter `OUVC_ACCESS_PASSWORD` on the login screen.
