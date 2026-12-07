@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import hmac
+import time
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from app.allocation import compute_weights, discretize_shares
@@ -64,30 +66,131 @@ elif not settings.access_password:
     )
 
 
+LOGIN_PAGE_HTML = """<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>O-UVC | Sign In</title>
+  <style>
+    body { margin:0; min-height:100vh; display:grid; place-items:center; background:#0b111b; color:#e6edf7; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+    .card { width:min(400px,92vw); background:#121a28; border:1px solid #26344b; border-radius:12px; padding:24px; }
+    .badge { display:inline-block; background:linear-gradient(135deg,#3b82f6,#14b8a6); color:#fff; font-weight:800; padding:6px 10px; border-radius:8px; font-size:13px; margin-bottom:10px; }
+    h1 { margin:0 0 6px; font-size:18px; }
+    p { margin:0 0 16px; color:#93a4bd; font-size:13px; }
+    input { width:100%; box-sizing:border-box; padding:10px 12px; background:#182234; border:1px solid #26344b; color:#e6edf7; border-radius:8px; margin-bottom:12px; font-size:14px; }
+    button { width:100%; padding:10px 14px; background:#3b82f6; color:#fff; border:none; border-radius:8px; font-weight:600; font-size:14px; cursor:pointer; }
+    button:hover { background:#2563eb; }
+    .err { color:#fca5a5; font-size:12.5px; margin-top:10px; min-height:18px; }
+  </style>
+</head>
+<body>
+  <form class="card" id="loginForm">
+    <div class="badge">O-UVC</div>
+    <h1>Hybrid Quantum Portfolio Platform</h1>
+    <p>Enter the server access passcode (<code>OUVC_ACCESS_PASSWORD</code>) to unlock the research dashboard.</p>
+    <input id="pw" type="password" placeholder="Access password" required autofocus />
+    <button type="submit">Unlock Dashboard</button>
+    <div class="err" id="err"></div>
+  </form>
+  <script>
+    document.getElementById("loginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const pw = document.getElementById("pw").value;
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: pw }),
+      });
+      if (res.ok) {
+        window.location.href = "/";
+      } else {
+        document.getElementById("err").textContent = "Invalid password. Please try again.";
+      }
+    });
+  </script>
+</body>
+</html>"""
+
+
+def _cookie_signing_key(password: str) -> bytes:
+    return hmac.new(password.encode("utf-8"), b"ouvc-session-v1", hashlib.sha256).digest()
+
+
+def _make_session_token(password: str, ttl_seconds: int = 86400) -> str:
+    exp = str(int(time.time()) + ttl_seconds)
+    sig = hmac.new(_cookie_signing_key(password), exp.encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"{exp}.{sig}"
+
+
+def _verify_session_token(token: str, password: str) -> bool:
+    try:
+        exp_str, sig = token.split(".", 1)
+        if int(exp_str) < int(time.time()):
+            return False
+        expected_sig = hmac.new(_cookie_signing_key(password), exp_str.encode("utf-8"), hashlib.sha256).hexdigest()
+        return hmac.compare_digest(sig, expected_sig)
+    except Exception:
+        return False
+
+
 @app.middleware("http")
-async def basic_auth_middleware(request: Request, call_next):
-    """Protect live deployments with HTTP Basic Auth while leaving /api/health open for Render probes."""
-    if request.url.path == "/api/health":
+async def auth_middleware(request: Request, call_next):
+    """Protect live deployments via signed session cookie (for HF Spaces iframes) or HTTP Basic Auth."""
+    if request.url.path in ("/api/health", "/api/auth/login", "/api/auth/logout"):
         return await call_next(request)
 
     expected_pw = get_access_password()
     if expected_pw:
-        auth_header = request.headers.get("authorization", "")
         authorized = False
-        if auth_header.lower().startswith("basic "):
-            try:
-                decoded = base64.b64decode(auth_header.split(" ", 1)[1].strip()).decode("utf-8")
-                _, supplied_pw = decoded.split(":", 1)
-                authorized = hmac.compare_digest(supplied_pw.encode("utf-8"), expected_pw.encode("utf-8"))
-            except Exception:
-                authorized = False
+        session_cookie = request.cookies.get("ouvc_session")
+        if session_cookie and _verify_session_token(session_cookie, expected_pw):
+            authorized = True
+        else:
+            auth_header = request.headers.get("authorization", "")
+            if auth_header.lower().startswith("basic "):
+                try:
+                    decoded = base64.b64decode(auth_header.split(" ", 1)[1].strip()).decode("utf-8")
+                    _, supplied_pw = decoded.split(":", 1)
+                    authorized = hmac.compare_digest(supplied_pw.encode("utf-8"), expected_pw.encode("utf-8"))
+                except Exception:
+                    authorized = False
         if not authorized:
-            return JSONResponse(
-                status_code=401,
-                content={"detail": "Authentication required for O-UVC."},
-                headers={"WWW-Authenticate": 'Basic realm="O-UVC Platform"'},
-            )
+            if request.url.path.startswith("/api/"):
+                return JSONResponse(
+                    status_code=401,
+                    content={"detail": "Authentication required for O-UVC."},
+                    headers={"WWW-Authenticate": 'Basic realm="O-UVC Platform"'},
+                )
+            return HTMLResponse(content=LOGIN_PAGE_HTML, status_code=401)
     return await call_next(request)
+
+
+@app.post("/api/auth/login")
+def api_auth_login(payload: dict[str, Any], request: Request) -> JSONResponse:
+    expected_pw = get_access_password()
+    supplied = str(payload.get("password", ""))
+    if expected_pw and not hmac.compare_digest(supplied.encode("utf-8"), expected_pw.encode("utf-8")):
+        raise HTTPException(status_code=401, detail="Invalid password.")
+    resp = JSONResponse({"status": "ok"})
+    if expected_pw:
+        is_https = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
+        resp.set_cookie(
+            key="ouvc_session",
+            value=_make_session_token(expected_pw),
+            httponly=True,
+            max_age=86400,
+            samesite="none" if is_https else "lax",
+            secure=is_https,
+        )
+    return resp
+
+
+@app.post("/api/auth/logout")
+def api_auth_logout() -> JSONResponse:
+    resp = JSONResponse({"status": "logged_out"})
+    resp.delete_cookie("ouvc_session")
+    return resp
 
 
 @app.get("/api/health")

@@ -262,10 +262,22 @@ def test_live_password_auth_and_ui_credential_lock(monkeypatch):
     assert health.json()["credentials"]["allow_ui_credentials"] is False
 
     # Protected routes reject unauthenticated or wrong-password requests
-    assert client.get("/").status_code == 401
+    unauth_page = client.get("/")
+    assert unauth_page.status_code == 401
+    assert "Unlock Dashboard" in unauth_page.text
     assert client.get("/api/projects", auth=("admin", "wrong")).status_code == 401
 
-    # Correct password succeeds
+    # Cookie login flow (used inside Hugging Face Spaces iframe)
+    bad_login = client.post("/api/auth/login", json={"password": "wrong"})
+    assert bad_login.status_code == 401
+    good_login = client.post("/api/auth/login", json={"password": "super-secret-pass"})
+    assert good_login.status_code == 200
+    assert "ouvc_session" in good_login.cookies
+    assert client.get("/api/projects").status_code == 200
+    assert client.get("/").status_code == 200
+    client.post("/api/auth/logout")
+
+    # Correct HTTP Basic Auth also succeeds
     ok = client.get("/api/projects", auth=("manager", "super-secret-pass"))
     assert ok.status_code == 200
 
