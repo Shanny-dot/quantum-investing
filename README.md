@@ -22,13 +22,13 @@ Open `http://127.0.0.1:8000` in your browser.
 .venv/bin/python -m pytest -v
 ```
 
-## Live Deployment on Render (Docker + Blueprint)
+## Live Deployment on Render (Free Tier / Docker Blueprint)
 
-This repository includes `Dockerfile` and `render.yaml` configured for Render with password protection and server-only environment secrets:
+This repository includes `Dockerfile` and `render.yaml` configured for **Render's Free plan** with password protection and server-only environment secrets:
 
-1. Push this directory to a GitHub repository.
+1. Create an empty repository on GitHub and push this directory to `main`.
 2. In Render, choose **New + -> Blueprint** and connect the repository (`render.yaml` is detected automatically).
 3. Enter your secret environment variables when prompted (`OUVC_ACCESS_PASSWORD` and optionally `IBM_QUANTUM_TOKEN`, `IBM_QUANTUM_INSTANCE`, `POLYGON_API_KEY`, `TIINGO_API_KEY`).
-4. Note: `render.yaml` attaches a 1 GB persistent disk at `/var/data` (`plan: starter`). If testing on Render's Free tier without a disk, remove the `disk:` block and set `OUVC_DB_PATH=/tmp/ouvc.db` (ephemeral storage across restarts).
+4. Note: To stay on Render's Free tier without a paid persistent disk, `render.yaml` uses `plan: free` and `OUVC_DB_PATH=/tmp/ouvc.db` (saved projects/runs reset when the free container sleeps or redeploys; upgrade to `starter` + a disk at `/var/data` anytime for persistent storage).
 5. Once live, open your `https://<service>.onrender.com` URL and sign in with any username and your `OUVC_ACCESS_PASSWORD`. (`/api/health` remains unauthenticated for Render health checks.)
 
