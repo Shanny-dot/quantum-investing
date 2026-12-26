@@ -206,6 +206,42 @@ class BetaSweepRequest(BaseModel):
     seed: int = 42
 
 
+class CircuitTemplate(str, Enum):
+    RY_CNOT_COMPOSER = "ry_cnot_composer"
+    BETA_RISK_COUPLED = "beta_risk_coupled"
+    QAOA_PORTFOLIO = "qaoa_portfolio"
+    CUSTOM_QASM = "custom_qasm"
+
+
+class BetaEncodingMode(str, Enum):
+    TARGET_BETA_TILT = "target_beta_tilt"
+    DIRECT_BETA_ANGLE = "direct_beta_angle"
+    QAOA_COST_MIXER = "qaoa_cost_mixer"
+
+
+class CircuitLabRequest(BaseModel):
+    market_request: MarketDataRequest
+    circuit_template: CircuitTemplate = CircuitTemplate.RY_CNOT_COMPOSER
+    beta_encoding_mode: BetaEncodingMode = BetaEncodingMode.TARGET_BETA_TILT
+    target_financial_beta: float = Field(default=1.0, gt=0.0, le=5.0)
+    beta_scale: float = Field(default=0.6, ge=-3.14, le=3.14)
+    base_theta: float = Field(default=1.2, ge=0.0, le=6.2832)
+    qaoa_gamma: float = Field(default=0.45)
+    qaoa_beta_angle: float = Field(default=0.55)
+    custom_thetas: dict[str, float] = Field(default_factory=dict)
+    custom_qasm: Optional[str] = None
+    inject_beta_layer_on_custom: bool = True
+    risk_aversion_lambda: float = Field(default=0.5, ge=0.0, le=100.0)
+    exact_k: Optional[int] = Field(default=None, ge=1)
+    shots: int = Field(default=1024, ge=64, le=16384)
+    backend_target: str = Field(default="local_statevector", pattern="^(local_statevector|local_noisy|ibm_runtime)$")
+    noise_rate: float = Field(default=0.015, ge=0.0, le=0.25)
+    ibm_backend_name: Optional[str] = None
+    allocation_method: AllocationMethod = AllocationMethod.EQUAL_WEIGHT
+    capital_usd: float = Field(default=100000.0, gt=0.0)
+    seed: int = 42
+
+
 class AllocationRequest(BaseModel):
     tickers: list[str] = Field(..., min_length=1)
     market_request: MarketDataRequest

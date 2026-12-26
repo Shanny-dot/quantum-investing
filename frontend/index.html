@@ -40,8 +40,9 @@
       <button class="tab-btn" data-tab="analytics">2. Financial Analytics</button>
       <button class="tab-btn" data-tab="constraints">3. Constraints &amp; Run</button>
       <button class="tab-btn" data-tab="results">4. Results &amp; QAOA</button>
-      <button class="tab-btn" data-tab="backtest">5. Walk-Forward Backtest</button>
-      <button class="tab-btn" data-tab="history">6. Run History &amp; Audit</button>
+      <button class="tab-btn" data-tab="circuit-lab">5. Circuit Lab (Beta &rarr; Circuit)</button>
+      <button class="tab-btn" data-tab="backtest">6. Walk-Forward Backtest</button>
+      <button class="tab-btn" data-tab="history">7. Run History &amp; Audit</button>
     </nav>
 
     <main class="main-content">
@@ -511,7 +512,159 @@
         </div>
       </section>
 
-      <!-- TAB 5: WALK-FORWARD BACKTEST -->
+      <!-- TAB 5: CIRCUIT LAB (BETA -> CIRCUIT -> STOCK PREDICTIONS) -->
+      <section class="tab-panel" id="tab-circuit-lab">
+        <div class="grid-2">
+          <div class="card">
+            <h2>Select Quantum Circuit &amp; Inject Financial Beta</h2>
+            <p class="hint">Select a circuit template (or paste OpenQASM 2/3 from IBM Quantum Composer), inject each stock's live O-UVC Financial Beta into rotation gates, and decode basis probabilities into stock values &amp; estimates.</p>
+            <div class="form-grid">
+              <div>
+                <label for="clTemplate">Circuit Selection</label>
+                <select id="clTemplate">
+                  <option value="ry_cnot_composer" selected>RY + CNOT Entangling Circuit (Composer Style)</option>
+                  <option value="beta_risk_coupled">Financial Beta + Correlation RZZ Coupled</option>
+                  <option value="qaoa_portfolio">Parameterized QAOA Portfolio Circuit</option>
+                  <option value="custom_qasm">Custom OpenQASM 2 / 3 Import</option>
+                </select>
+              </div>
+              <div>
+                <label for="clBetaMode">Financial Beta Encoding Rule</label>
+                <select id="clBetaMode">
+                  <option value="target_beta_tilt" selected>Target-Beta Tilted RY (&theta; = 2 asin &radic;p(&beta;))</option>
+                  <option value="direct_beta_angle">Direct Financial Beta Angle (&theta; = &theta;&#8320; + s(&beta;-1))</option>
+                  <option value="qaoa_cost_mixer">QAOA Financial Beta Cost + QAOA &beta; Mixer</option>
+                </select>
+              </div>
+              <div>
+                <label for="clTargetBeta">Target Financial Beta</label>
+                <input id="clTargetBeta" type="number" step="0.05" min="0.1" max="5" value="1.0" />
+              </div>
+              <div>
+                <label for="clBetaScale">Beta Sensitivity Scale (s)</label>
+                <input id="clBetaScale" type="number" step="0.05" min="-3.14" max="3.14" value="0.6" />
+              </div>
+              <div>
+                <label for="clBaseTheta">Base &theta; (rad, for Direct mode)</label>
+                <input id="clBaseTheta" type="number" step="0.1" min="0" max="6.28" value="1.2" />
+              </div>
+              <div>
+                <label for="clQaoaBeta">QAOA &beta; Mixer Angle (rad)</label>
+                <input id="clQaoaBeta" type="number" step="0.05" value="0.55" />
+              </div>
+              <div>
+                <label for="clQaoaGamma">QAOA &gamma; Coupling Angle (rad)</label>
+                <input id="clQaoaGamma" type="number" step="0.05" value="0.45" />
+              </div>
+              <div>
+                <label for="clExactK">Filter Exact K Stocks (optional)</label>
+                <input id="clExactK" type="number" min="1" max="16" placeholder="All sampled subsets" />
+              </div>
+              <div>
+                <label for="clBackend">Execution Backend</label>
+                <select id="clBackend">
+                  <option value="local_statevector" selected>Local Qiskit Statevector Sampler</option>
+                  <option value="local_noisy">Local Noisy Simulator</option>
+                  <option value="ibm_runtime">IBM Quantum Runtime (Live Hardware/Cloud)</option>
+                </select>
+              </div>
+              <div>
+                <label for="clShots">Measurement Shots</label>
+                <input id="clShots" type="number" min="64" max="16384" step="64" value="1024" />
+              </div>
+            </div>
+
+            <div id="clCustomQasmWrap" class="hidden" style="margin-top:12px">
+              <div class="card-header-row" style="margin-bottom:6px">
+                <label for="clCustomQasm" style="margin:0">OpenQASM 2.0 / 3.0 Circuit Code</label>
+                <button id="clLoadSampleQasmBtn" type="button" class="btn btn-secondary btn-sm">Load 3-Qubit Composer Example</button>
+              </div>
+              <textarea id="clCustomQasm" rows="6" class="code-box" style="width:100%;white-space:pre-wrap" placeholder="Paste OpenQASM 2.0 or 3.0 from IBM Quantum Composer..."></textarea>
+              <label style="display:flex;align-items:center;gap:8px;margin-top:6px">
+                <input id="clInjectBetaCustom" type="checkbox" checked style="width:auto" />
+                Prepend Financial-Beta RY(&theta;) layer to imported QASM qubits
+              </label>
+            </div>
+
+            <div class="btn-row">
+              <button id="clRunBtn" class="btn btn-primary">Encode Financial Beta &amp; Run Circuit</button>
+              <button id="clResetThetasBtn" type="button" class="btn btn-secondary">Reset Custom &theta; Overrides</button>
+            </div>
+            <div id="clStatusMsg" class="hint"></div>
+          </div>
+
+          <div class="card">
+            <h2>Per-Stock Qubit Mapping &amp; Gate &theta; (Rotation) Inspector</h2>
+            <p class="hint">Each qubit maps to a stock in your selected universe. Leave &theta; blank to auto-encode from O-UVC Financial Beta, or enter a custom radian value (like Composer's <em>Edit RY gate</em>).</p>
+            <div class="table-wrap short-table">
+              <table>
+                <thead>
+                  <tr><th>Qubit</th><th>Ticker</th><th>O-UVC Financial Beta</th><th>Latest Price</th><th>Encoded / Custom &theta; (rad)</th></tr>
+                </thead>
+                <tbody id="clQubitMapBody"></tbody>
+              </table>
+            </div>
+            <h3 style="margin-top:14px">Visual Circuit Diagram (RY + CNOT Composer View)</h3>
+            <div id="clSvgCircuitBox" class="chart-box" style="min-height:160px;overflow-x:auto"></div>
+          </div>
+        </div>
+
+        <div id="clResultsArea" class="hidden">
+          <div id="clDisclaimerBanner" class="alert alert-warn" style="margin-bottom:14px"></div>
+
+          <div class="grid-2">
+            <div class="card">
+              <h2>Computational Basis State Probabilities</h2>
+              <div id="clBasisProbChart" class="chart-box"></div>
+            </div>
+            <div class="card">
+              <h2>Statevector Amplitudes &amp; Phases (Q-Sphere Data)</h2>
+              <div class="table-wrap short-table">
+                <table>
+                  <thead><tr><th>Basis State</th><th>Tickers</th><th>Prob %</th><th>Amplitude |&psi;|</th><th>Phase</th></tr></thead>
+                  <tbody id="clPhaseBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>Stock Values, Quantum Selection Probabilities &amp; 1-Week Historical Estimates</h2>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Qubit</th><th>Ticker</th><th>Sector</th><th>Latest Price</th><th>O-UVC Financial Beta</th>
+                    <th>RY &theta; (rad)</th><th>Quantum Sel. Prob</th><th>1W Est. Mid</th><th>1W 1-&sigma; Price Band</th>
+                    <th>Ann. Return</th><th>Ann. Vol</th><th>Sharpe</th>
+                  </tr>
+                </thead>
+                <tbody id="clStockPredBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <h2>Decoded Candidate Portfolios (Ranked by Objective Score)</h2>
+              <div class="table-wrap short-table">
+                <table>
+                  <thead>
+                    <tr><th>Rank</th><th>State</th><th>Tickers</th><th>Objective</th><th>Prob %</th><th>Portfolio Beta</th><th>Exp Ret</th><th>Sharpe</th><th>Weights</th></tr>
+                  </thead>
+                  <tbody id="clPortfolioBody"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="card">
+              <h2>Qiskit Circuit &amp; OpenQASM 3 / 2 Export</h2>
+              <pre id="clQasmExportPre" class="code-box"></pre>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 6: WALK-FORWARD BACKTEST -->
       <section class="tab-panel" id="tab-backtest">
         <div class="card">
           <h2>Walk-Forward Historical Backtest (No Look-Ahead Bias)</h2>

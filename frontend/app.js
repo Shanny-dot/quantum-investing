@@ -44,6 +44,7 @@ document.querySelectorAll(".tab-btn").forEach((btn) => {
     btn.classList.add("active");
     $(`tab-${btn.dataset.tab}`).classList.add("active");
     if (btn.dataset.tab === "history") loadHistoryAndAudit();
+    if (btn.dataset.tab === "circuit-lab") renderCircuitLabQubitTable();
   });
 });
 
@@ -236,6 +237,7 @@ async function refreshAnalytics() {
     renderWarnings($("dataWarningsBox"), payload.warnings);
     renderMissingReport(payload.missing_data_report);
     renderAnalyticsTab(payload);
+    renderCircuitLabQubitTable();
   } catch (err) {
     renderWarnings($("dataWarningsBox"), [], [err.message]);
   }
@@ -952,6 +954,240 @@ $("runBetaSweepBtn").addEventListener("click", async () => {
     );
   } catch (err) {
     out.innerHTML = `<div class="alert alert-err">${err.message}</div>`;
+  }
+});
+
+// --- Circuit Lab (Select Circuit + Financial Beta -> Predictions & Stock Values) ---
+const SAMPLE_COMPOSER_QASM3 = `OPENQASM 3.0;
+include "stdgates.inc";
+qubit[3] q;
+ry(1.7) q[1];
+cx q[1], q[0];
+ry(1.428) q[0];
+cx q[1], q[2];
+ry(2.4) q[2];`;
+
+function renderCircuitLabQubitTable() {
+  const tbody = $("clQubitMapBody");
+  if (!tbody) return;
+  const metrics = state.analyticsPayload?.analytics?.stock_metrics || [];
+  const metricsMap = Object.fromEntries(metrics.map((m) => [m.ticker, m]));
+  const existingOverrides = {};
+  document.querySelectorAll(".cl-theta-input").forEach((inp) => {
+    if (inp.value.trim() !== "") existingOverrides[inp.dataset.ticker] = inp.value;
+  });
+
+  tbody.innerHTML = state.tickers
+    .map((t, i) => {
+      const m = metricsMap[t];
+      const betaTxt = m && m.calculated_beta != null ? Number(m.calculated_beta).toFixed(3) : "—";
+      const priceTxt = m ? `$${Number(m.latest_price).toFixed(2)}` : "—";
+      const val = existingOverrides[t] || "";
+      return `<tr>
+        <td class="mono">q[${i}]</td>
+        <td class="mono"><strong>${t}</strong></td>
+        <td class="mono">${betaTxt}</td>
+        <td class="mono">${priceTxt}</td>
+        <td><input class="cl-theta-input" data-ticker="${t}" type="number" step="0.05" min="0" max="6.283" placeholder="Auto from Beta" value="${val}" style="max-width:135px" /></td>
+      </tr>`;
+    })
+    .join("");
+}
+
+$("clTemplate")?.addEventListener("change", (e) => {
+  $("clCustomQasmWrap").classList.toggle("hidden", e.target.value !== "custom_qasm");
+});
+
+$("clLoadSampleQasmBtn")?.addEventListener("click", () => {
+  $("clCustomQasm").value = SAMPLE_COMPOSER_QASM3;
+});
+
+$("clResetThetasBtn")?.addEventListener("click", () => {
+  document.querySelectorAll(".cl-theta-input").forEach((inp) => {
+    inp.value = "";
+  });
+});
+
+function renderComposerSvg(container, numQubits, tickers, gates) {
+  const cols = Math.max(4, Math.min(18, gates.length + 1));
+  const rowH = 38;
+  const colW = 68;
+  const padL = 95;
+  const w = padL + cols * colW + 30;
+  const h = numQubits * rowH + 28;
+
+  let wires = "";
+  for (let q = 0; q < numQubits; q++) {
+    const y = 24 + q * rowH;
+    const lbl = tickers[q] ? `q[${q}] ${tickers[q]}` : `q[${q}]`;
+    wires += `<text x="8" y="${y + 4}" fill="#cbd5e1" font-size="11" font-family="monospace">${lbl}</text>`;
+    wires += `<line x1="${padL - 8}" y1="${y}" x2="${w - 14}" y2="${y}" stroke="#475569" stroke-width="1.5" />`;
+  }
+
+  // Greedy column layout per qubit wire
+  const nextCol = new Array(numQubits).fill(0);
+  let gateSvg = "";
+  gates.slice(0, 36).forEach((g) => {
+    const spanMin = Math.min(...g.qubits);
+    const spanMax = Math.max(...g.qubits);
+    let col = 0;
+    for (let q = spanMin; q <= spanMax; q++) col = Math.max(col, nextCol[q]);
+    for (let q = spanMin; q <= spanMax; q++) nextCol[q] = col + 1;
+    const cx = padL + col * colW + 24;
+
+    if (g.name === "CX" && g.qubits.length === 2) {
+      const yCtrl = 24 + g.qubits[0] * rowH;
+      const yTgt = 24 + g.qubits[1] * rowH;
+      gateSvg += `<line x1="${cx}" y1="${yCtrl}" x2="${cx}" y2="${yTgt}" stroke="#3b82f6" stroke-width="2" />`;
+      gateSvg += `<circle cx="${cx}" cy="${yCtrl}" r="4.5" fill="#3b82f6" />`;
+      gateSvg += `<circle cx="${cx}" cy="${yTgt}" r="10" fill="#1e3a8a" stroke="#3b82f6" stroke-width="2" />`;
+      gateSvg += `<line x1="${cx - 5}" y1="${yTgt}" x2="${cx + 5}" y2="${yTgt}" stroke="#fff" stroke-width="1.8" />`;
+      gateSvg += `<line x1="${cx}" y1="${yTgt - 5}" x2="${cx}" y2="${yTgt + 5}" stroke="#fff" stroke-width="1.8" />`;
+    } else if (g.qubits.length === 2) {
+      const y0 = 24 + g.qubits[0] * rowH;
+      const y1 = 24 + g.qubits[1] * rowH;
+      gateSvg += `<line x1="${cx}" y1="${y0}" x2="${cx}" y2="${y1}" stroke="#14b8a6" stroke-width="2" />`;
+      [y0, y1].forEach((yy) => {
+        gateSvg += `<rect x="${cx - 22}" y="${yy - 13}" width="44" height="26" rx="4" fill="#0f766e" stroke="#2dd4bf" />`;
+        gateSvg += `<text x="${cx}" y="${yy + 4}" text-anchor="middle" fill="#fff" font-size="9.5" font-family="monospace">${g.name}</text>`;
+      });
+    } else {
+      const y = 24 + g.qubits[0] * rowH;
+      const isRot = g.name.startsWith("R");
+      const fill = isRot ? "#881337" : "#1d4ed8";
+      const stroke = isRot ? "#fb7185" : "#60a5fa";
+      const pTxt = g.params.length ? `(${g.params[0].toFixed(2)})` : "";
+      gateSvg += `<rect x="${cx - 26}" y="${y - 14}" width="52" height="28" rx="4" fill="${fill}" stroke="${stroke}" />`;
+      gateSvg += `<text x="${cx}" y="${pTxt ? y - 1 : y + 4}" text-anchor="middle" fill="#fff" font-size="10" font-weight="700" font-family="monospace">${g.name}</text>`;
+      if (pTxt) {
+        gateSvg += `<text x="${cx}" y="${y + 10}" text-anchor="middle" fill="#fecdd3" font-size="8.5" font-family="monospace">${pTxt}</text>`;
+      }
+    }
+  });
+
+  const maxColUsed = Math.max(4, ...nextCol);
+  const svgW = padL + maxColUsed * colW + 24;
+  container.innerHTML = `<svg width="${svgW}" height="${h}" viewBox="0 0 ${svgW} ${h}">${wires}${gateSvg}</svg>`;
+}
+
+$("clRunBtn")?.addEventListener("click", async () => {
+  $("clStatusMsg").textContent = "Encoding Financial Beta into selected circuit and executing...";
+  try {
+    const customThetas = {};
+    document.querySelectorAll(".cl-theta-input").forEach((inp) => {
+      if (inp.value.trim() !== "") customThetas[inp.dataset.ticker] = parseFloat(inp.value);
+    });
+    const exactKVal = $("clExactK").value.trim() ? parseInt($("clExactK").value, 10) : null;
+    const res = await api("/api/circuit-lab/run", {
+      method: "POST",
+      body: JSON.stringify({
+        market_request: buildMarketRequest(),
+        circuit_template: $("clTemplate").value,
+        beta_encoding_mode: $("clBetaMode").value,
+        target_financial_beta: parseFloat($("clTargetBeta").value || "1.0"),
+        beta_scale: parseFloat($("clBetaScale").value || "0.6"),
+        base_theta: parseFloat($("clBaseTheta").value || "1.2"),
+        qaoa_gamma: parseFloat($("clQaoaGamma").value || "0.45"),
+        qaoa_beta_angle: parseFloat($("clQaoaBeta").value || "0.55"),
+        custom_thetas: customThetas,
+        custom_qasm: $("clTemplate").value === "custom_qasm" ? $("clCustomQasm").value : null,
+        inject_beta_layer_on_custom: $("clInjectBetaCustom").checked,
+        risk_aversion_lambda: parseFloat($("riskLambda").value || "0.5"),
+        exact_k: exactKVal,
+        shots: parseInt($("clShots").value || "1024", 10),
+        backend_target: $("clBackend").value,
+        ibm_backend_name: $("ibmBackendSelect").value || null,
+        allocation_method: $("allocMethod").value,
+        capital_usd: parseFloat($("capitalUsd").value || "100000"),
+        seed: parseInt($("solverSeed").value || "42", 10),
+      }),
+    });
+
+    $("clStatusMsg").textContent = `Executed on ${res.backend_name} (${res.shots} shots, depth=${res.circuit_depth})${res.ibm_job_id ? ` | IBM Job: ${res.ibm_job_id}` : ""}.`;
+    $("clResultsArea").classList.remove("hidden");
+    $("clDisclaimerBanner").textContent = `${res.disclaimer} (${res.encoding_formula})`;
+
+    renderComposerSvg($("clSvgCircuitBox"), res.qubit_count, state.tickers, res.gates);
+
+    // Populate computed RY angles into table placeholders so user sees exact encoded angles
+    const encMap = Object.fromEntries(res.qubit_encodings.map((e) => [e.ticker, e]));
+    document.querySelectorAll(".cl-theta-input").forEach((inp) => {
+      const enc = encMap[inp.dataset.ticker];
+      if (enc && !enc.is_overridden) inp.placeholder = `Auto: ${enc.theta_rad} rad`;
+    });
+
+    // Basis Probabilities Bar Chart (like IBM Composer bottom-left)
+    const maxP = Math.max(...res.basis_probabilities.map((b) => b.probability), 0.01);
+    $("clBasisProbChart").innerHTML = res.basis_probabilities
+      .map((b) => {
+        const wPct = (b.probability / maxP) * 100;
+        const lbl = b.selected_tickers.length ? b.selected_tickers.join(", ") : "(cash / none)";
+        return `<div style="display:grid;grid-template-columns:85px 1fr 140px;align-items:center;gap:8px;margin:5px 0;font-size:11.5px">
+          <span class="mono"><strong>${b.basis_state}</strong></span>
+          <div style="background:#0b111b;border-radius:4px;height:14px;overflow:hidden">
+            <div style="width:${wPct}%;background:#3b82f6;height:100%"></div>
+          </div>
+          <span class="mono">${(b.probability * 100).toFixed(1)}% <span class="hint">(${lbl})</span></span>
+        </div>`;
+      })
+      .join("");
+
+    // Statevector Phase table (Q-sphere summary)
+    $("clPhaseBody").innerHTML = (res.statevector_states || []).length
+      ? res.statevector_states
+          .map(
+            (s) => `<tr>
+          <td class="mono">${s.bitstring_tickers}</td>
+          <td class="mono">${s.selected_tickers.join(", ") || "—"}</td>
+          <td class="mono">${(s.probability * 100).toFixed(2)}%</td>
+          <td class="mono">${s.amplitude_mag}</td>
+          <td class="mono">${s.phase_deg}&deg;</td>
+        </tr>`
+          )
+          .join("")
+      : `<tr><td colspan="5" class="hint">Phase view shown for local simulator runs with &le; 10 qubits.</td></tr>`;
+
+    // Stock Values & 1-Week Estimates
+    $("clStockPredBody").innerHTML = res.stock_predictions
+      .map(
+        (sp) => `<tr>
+        <td class="mono">q[${sp.qubit}]</td>
+        <td class="mono"><strong>${sp.ticker}</strong></td>
+        <td>${sp.sector}</td>
+        <td class="mono">$${sp.latest_price.toFixed(2)}</td>
+        <td class="mono">${sp.financial_beta != null ? sp.financial_beta.toFixed(3) : "—"}</td>
+        <td class="mono">${sp.ry_theta_rad}</td>
+        <td class="mono"><strong>${(sp.quantum_selection_prob * 100).toFixed(1)}%</strong></td>
+        <td class="mono">$${sp.est_5d_mid_price.toFixed(2)}</td>
+        <td class="mono">$${sp.est_5d_band_low.toFixed(2)} &ndash; $${sp.est_5d_band_high.toFixed(2)}</td>
+        <td class="mono">${fmtPct(sp.annualized_return)}</td>
+        <td class="mono">${fmtPct(sp.annualized_volatility)}</td>
+        <td class="mono">${fmtNum(sp.sharpe_ratio, 2)}</td>
+      </tr>`
+      )
+      .join("");
+
+    // Ranked Candidate Portfolios
+    $("clPortfolioBody").innerHTML = res.ranked_portfolios
+      .map(
+        (c) => `<tr>
+        <td class="mono"><strong>#${c.rank}</strong></td>
+        <td class="mono">${c.bitstring}</td>
+        <td class="mono"><strong>${c.selected_tickers.join(", ")}</strong></td>
+        <td class="mono">${c.objective_score}</td>
+        <td class="mono">${(c.measurement_frequency * 100).toFixed(1)}%</td>
+        <td class="mono">${fmtNum(c.financial_beta, 3)}</td>
+        <td class="mono">${fmtPct(c.expected_return)}</td>
+        <td class="mono">${fmtNum(c.sharpe_ratio, 2)}</td>
+        <td class="mono">${Object.entries(c.weights).map(([k, v]) => `${k}:${(v * 100).toFixed(0)}%`).join(" ")}</td>
+      </tr>`
+      )
+      .join("");
+
+    $("clQasmExportPre").textContent =
+      `${res.circuit_diagram_text}\n\n// --- OpenQASM 3.0 ---\n${res.qasm3_export}\n\n// --- OpenQASM 2.0 ---\n${res.qasm2_export}`;
+  } catch (err) {
+    $("clStatusMsg").textContent = `Error: ${err.message}`;
   }
 });
 

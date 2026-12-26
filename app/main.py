@@ -18,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from app.allocation import compute_weights, discretize_shares
 from app.analytics import METRIC_DEFINITIONS, compute_returns, compute_universe_analytics
 from app.backtester import run_backtest
+from app.circuit_lab import run_circuit_lab
 from app.config import get_access_password, is_ui_credentials_allowed, runtime_secrets, settings
 from app.constraints import validate_constraints_feasibility
 from app.exports import export_candidates_csv, export_run_pdf, export_stocks_csv
@@ -32,6 +33,7 @@ from app.schemas import (
     AllocationRequest,
     BacktestRequest,
     BetaSweepRequest,
+    CircuitLabRequest,
     CredentialsUpdateRequest,
     MarketDataRequest,
     OptimizationRequest,
@@ -304,6 +306,34 @@ def api_qaoa_beta_sweep(req: BetaSweepRequest) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Beta sweep failed: {exc}") from exc
+
+
+@app.post("/api/circuit-lab/run")
+def api_run_circuit_lab(req: CircuitLabRequest) -> dict[str, Any]:
+    try:
+        bundle = fetch_aligned_market_data(req.market_request)
+        analytics = compute_universe_analytics(
+            bundle,
+            return_method=req.market_request.return_method,
+            risk_free_rate=req.market_request.risk_free_rate,
+        )
+        stock_returns_df: pd.DataFrame = compute_returns(bundle["prices_df"], req.market_request.return_method)  # type: ignore[assignment]
+        res = run_circuit_lab(req, bundle, analytics, stock_returns_df)
+        storage.log_event(
+            "circuit_lab_run",
+            None,
+            {
+                "template": req.circuit_template.value,
+                "beta_mode": req.beta_encoding_mode.value,
+                "backend": res["backend_name"],
+                "tickers": analytics["tickers"],
+            },
+        )
+        return res
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Circuit Lab execution failed: {exc}") from exc
 
 
 @app.get("/api/metrics/definitions")

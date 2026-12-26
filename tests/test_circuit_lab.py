@@ -1,0 +1,84 @@
+"""Tests for Circuit Lab: selecting circuits, injecting Financial Beta, custom OpenQASM 3, and stock estimates."""
+
+from __future__ import annotations
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+
+client = TestClient(app)
+
+
+def test_circuit_lab_composer_and_risk_coupled_and_qaoa(monkeypatch):
+    monkeypatch.delenv("OUVC_ACCESS_PASSWORD", raising=False)
+    for template in ("ry_cnot_composer", "beta_risk_coupled", "qaoa_portfolio"):
+        res = client.post(
+            "/api/circuit-lab/run",
+            json={
+                "market_request": {
+                    "tickers": ["AAPL", "MSFT", "PG"],
+                    "benchmark": "SPY",
+                    "provider": "local_research",
+                    "period": "1y",
+                },
+                "circuit_template": template,
+                "beta_encoding_mode": "target_beta_tilt",
+                "target_financial_beta": 1.0,
+                "beta_scale": 0.6,
+                "shots": 256,
+                "backend_target": "local_statevector",
+            },
+        )
+        assert res.status_code == 200
+        body = res.json()
+        assert body["qubit_count"] == 3
+        assert len(body["basis_probabilities"]) == 8  # all 2^3 = 8 basis states 000..111
+        assert len(body["stock_predictions"]) == 3
+        assert len(body["gates"]) > 0
+        assert "OPENQASM 3" in body["qasm3_export"]
+        assert "OPENQASM 2" in body["qasm2_export"]
+        for sp in body["stock_predictions"]:
+            assert sp["financial_beta"] is not None
+            assert sp["est_5d_band_low"] <= sp["est_5d_mid_price"] <= sp["est_5d_band_high"]
+            assert 0.0 <= sp["quantum_selection_prob"] <= 1.0
+
+
+def test_circuit_lab_custom_qasm3_and_theta_override(monkeypatch):
+    monkeypatch.delenv("OUVC_ACCESS_PASSWORD", raising=False)
+    qasm3_code = """OPENQASM 3.0;
+include "stdgates.inc";
+qubit[3] q;
+ry(1.7) q[1];
+cx q[1], q[0];
+ry(1.428) q[0];
+cx q[1], q[2];
+ry(2.4) q[2];"""
+
+    res = client.post(
+        "/api/circuit-lab/run",
+        json={
+            "market_request": {
+                "tickers": ["AAPL", "MSFT", "PG"],
+                "benchmark": "SPY",
+                "provider": "local_research",
+                "period": "1y",
+            },
+            "circuit_template": "custom_qasm",
+            "custom_qasm": qasm3_code,
+            "inject_beta_layer_on_custom": True,
+            "custom_thetas": {"AAPL": 2.4},
+            "shots": 512,
+            "backend_target": "local_noisy",
+            "noise_rate": 0.02,
+        },
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["backend_name"] == "qiskit_noisy_simulator"
+    assert body["qubit_encodings"][0]["ticker"] == "AAPL"
+    assert body["qubit_encodings"][0]["theta_rad"] == 2.4
+    assert body["qubit_encodings"][0]["is_overridden"] is True
+    assert len(body["ranked_portfolios"]) > 0
+    scores = [p["objective_score"] for p in body["ranked_portfolios"]]
+    assert scores == sorted(scores)
