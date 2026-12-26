@@ -111,3 +111,56 @@ def test_exact_enumeration_and_qaoa_statevector_pipeline():
     assert qaoa_res["feasible_count"] > 0
     # QAOA best objective cannot beat proven global optimum
     assert qaoa_res["best_observed_candidate"]["objective_score"] >= best_exact["objective_score"] - 1e-6
+
+
+def test_qaoa_with_middle_market_index_qubit_even_stocks():
+    mkt_req = MarketDataRequest(
+        tickers=["AAPL", "MSFT", "PG", "JPM"],
+        benchmark="SPY",
+        period=HistoricalPeriod.ONE_YEAR,
+    )
+    bundle = fetch_aligned_market_data(mkt_req)
+    analytics = compute_universe_analytics(bundle, return_method=ReturnMethod.SIMPLE, risk_free_rate=0.04)
+    stock_rets = compute_returns(bundle["prices_df"], ReturnMethod.SIMPLE)
+    constraints = PortfolioConstraints(exact_k=2, risk_aversion_lambda=0.5)
+
+    # 4 even stocks + 1 middle Market Index (SPY) -> 5 qubits q[0]..q[4] with SPY at q[2] (pos 3)
+    qaoa_req = OptimizationRequest(
+        market_request=mkt_req,
+        constraints=constraints,
+        solver_type=SolverType.QAOA_STATEVECTOR,
+        qaoa_depth_p=1,
+        shots=512,
+        max_iterations=15,
+        include_market_index_qubit=True,
+        seed=42,
+    )
+    res = run_optimization_job(qaoa_req, bundle, analytics, stock_rets)
+    assert res["qubo_summary"]["total_qubits"] == 5
+    assert res["qubo_summary"]["market_index_qubit"] == 2
+    assert res["qubo_summary"]["market_index_position_1based"] == 3
+    assert res["qubo_summary"]["qubit_labels"] == ["AAPL", "MSFT", "SPY (Index)", "PG", "JPM"]
+    assert res["qaoa_details"]["qubit_count"] == 5
+    assert "qreg q[5];" in res["qaoa_details"]["qasm_export"]
+    assert res["feasible_count"] > 0
+    for c in res["feasible_candidates"]:
+        assert len(c["bitstring"]) == 4
+        assert "SPY" not in c["selected_tickers"]
+
+    # Odd number of stocks with include_market_index_qubit=True must fail cleanly
+    odd_req = MarketDataRequest(tickers=["AAPL", "MSFT", "PG"], benchmark="SPY", period=HistoricalPeriod.ONE_YEAR)
+    odd_bundle = fetch_aligned_market_data(odd_req)
+    odd_analytics = compute_universe_analytics(odd_bundle)
+    odd_rets = compute_returns(odd_bundle["prices_df"], ReturnMethod.SIMPLE)
+    with pytest.raises(ValueError, match="EVEN"):
+        run_optimization_job(
+            OptimizationRequest(
+                market_request=odd_req,
+                constraints=constraints,
+                solver_type=SolverType.QAOA_STATEVECTOR,
+                include_market_index_qubit=True,
+            ),
+            odd_bundle,
+            odd_analytics,
+            odd_rets,
+        )

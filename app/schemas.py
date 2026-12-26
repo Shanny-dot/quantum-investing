@@ -170,6 +170,7 @@ class OptimizationRequest(BaseModel):
     # Optional explicit QAOA angle overrides (QAOA gamma / QAOA beta rotation angles)
     custom_qaoa_gamma: Optional[list[float]] = None
     custom_qaoa_beta: Optional[list[float]] = None
+    include_market_index_qubit: bool = False
     # IBM Quantum Runtime controls
     ibm_backend_name: Optional[str] = None
     ibm_execution_mode: IBMExecutionMode = IBMExecutionMode.WARM_START_HARDWARE
@@ -203,6 +204,7 @@ class BetaSweepRequest(BaseModel):
     shots: int = Field(default=512, ge=64, le=8192)
     use_ibm_runtime: bool = False
     ibm_backend_name: Optional[str] = None
+    include_market_index_qubit: bool = False
     seed: int = 42
 
 

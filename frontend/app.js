@@ -464,6 +464,7 @@ function buildOptRequest(solverOverride = null) {
     seed: parseInt($("solverSeed").value, 10),
     custom_qaoa_gamma: parseFloatList("customGammaInput"),
     custom_qaoa_beta: parseFloatList("customBetaInput"),
+    include_market_index_qubit: $("optIncludeMarketIndex") ? $("optIncludeMarketIndex").checked : false,
     ibm_backend_name: $("ibmBackendSelect").value || null,
     ibm_execution_mode: $("ibmExecMode").value,
     wait_for_ibm_result: $("ibmWaitMode").value === "true",
@@ -714,9 +715,12 @@ function renderQaoaInspector(q, qubo) {
     )
     .join("");
 
-  $("circuitDiagramPre").textContent = q.circuit_diagram_text;
+  const qMapBanner = (qubo.qubit_labels || []).length
+    ? `// Qubit Mapping (${qubo.total_qubits} qubits): ${qubo.qubit_labels.map((lbl, idx) => `q_${idx}=${lbl}`).join(", ")}\n\n`
+    : "";
+  $("circuitDiagramPre").textContent = qMapBanner + q.circuit_diagram_text;
   $("qasmPre").textContent =
-    `// QUBO Notes:\n${qubo.formulation_notes.map((n) => `// - ${n}`).join("\n")}\n\n${q.qasm_export}`;
+    `${qMapBanner}// QUBO Notes:\n${qubo.formulation_notes.map((n) => `// - ${n}`).join("\n")}\n\n${q.qasm_export}`;
 
   const ibmRow = $("ibmJobStatusRow");
   if (q.ibm_runtime) {
@@ -927,6 +931,7 @@ $("runBetaSweepBtn").addEventListener("click", async () => {
         shots: parseInt($("qaoaShots").value, 10),
         use_ibm_runtime: $("sweepTarget").value === "true",
         ibm_backend_name: $("ibmBackendSelect").value || null,
+        include_market_index_qubit: $("optIncludeMarketIndex") ? $("optIncludeMarketIndex").checked : false,
         seed: parseInt($("solverSeed").value, 10),
       }),
     });

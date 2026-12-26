@@ -106,6 +106,12 @@ def _spsa_minimize(
     return best_theta
 
 
+def _extract_stock_bitstring(raw_qiskit_bs: str, stock_qubit_indices: list[int]) -> str:
+    """Reverse Qiskit little-endian bitstring and project onto stock qubits (skipping market index/slack qubits)."""
+    little_to_big = raw_qiskit_bs.replace(" ", "")[::-1]
+    return "".join(little_to_big[q] for q in stock_qubit_indices)
+
+
 def _decode_and_score_candidates(
     counts: dict[str, int],
     total_shots: int,
@@ -121,12 +127,10 @@ def _decode_and_score_candidates(
     qubo_res: QuboBuildResult,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Decode Qiskit little-endian bitstrings, deduplicate asset selections, validate & rank by objective."""
+    stock_q_indices = qubo_res.stock_qubit_indices or list(range(num_asset_bits))
     dedup_asset_counts: dict[str, int] = {}
     for raw_bitstring, cnt in counts.items():
-        # Qiskit little-endian: rightmost bit is qubit 0 -> reverse so index i == qubit i
-        clean = raw_bitstring.replace(" ", "")
-        little_to_big = clean[::-1]
-        asset_bitstring = little_to_big[:num_asset_bits]
+        asset_bitstring = _extract_stock_bitstring(raw_bitstring, stock_q_indices)
         dedup_asset_counts[asset_bitstring] = dedup_asset_counts.get(asset_bitstring, 0) + int(cnt)
 
     candidates: list[dict[str, Any]] = []
@@ -240,6 +244,8 @@ def run_optimization_job(
         sectors,
         req.constraints,
         max_qubits_for_slack=settings.max_sim_qubits,
+        include_market_index_qubit=req.include_market_index_qubit,
+        benchmark_ticker=analytics_bundle["benchmark"]["ticker"],
     )
 
     counts: dict[str, int] = {}
@@ -258,10 +264,13 @@ def run_optimization_job(
                 f"Exact enumeration limited to <= {settings.max_exact_enum_qubits} eligible stocks "
                 f"(got {n_elig}); use simulated_annealing or QAOA."
             )
-        # Enumerate all 2^n bitstrings in little-endian Qiskit format for uniform decoder pipeline
+        # Enumerate all 2^n stock bitstrings mapped into qubo_res qubit layout (little-endian Qiskit format)
+        base_len = len(qubo_res.stock_qubit_indices) + (1 if qubo_res.market_index_qubit is not None else 0)
         for bits_tuple in itertools.product((0, 1), repeat=n_elig):
-            asset_bs = "".join(str(b) for b in bits_tuple)
-            qiskit_bs = asset_bs[::-1]
+            vec = ["0"] * max(base_len, qubo_res.total_qubits)
+            for s_i, q_idx in enumerate(qubo_res.stock_qubit_indices):
+                vec[q_idx] = str(bits_tuple[s_i])
+            qiskit_bs = "".join(vec)[::-1]
             counts[qiskit_bs] = 1
         total_shots = len(counts)
         global_optimum_status = "PROVEN_BY_EXHAUSTIVE_ENUMERATION"
@@ -273,11 +282,12 @@ def run_optimization_job(
     elif req.solver_type == SolverType.SIMULATED_ANNEALING:
         rng = np.random.default_rng(req.seed)
         visited_counts: dict[str, int] = {}
+        stock_q_arr = np.array(qubo_res.stock_qubit_indices, dtype=int)
         # Build initial valid-cardinality state when exact_k is set
         k_init = req.constraints.exact_k or req.constraints.min_k or max(1, n_elig // 2)
         for _restart in range(req.sa_restarts):
             state = np.zeros(qubo_res.total_qubits, dtype=int)
-            chosen = rng.choice(n_elig, size=min(k_init, n_elig), replace=False)
+            chosen = rng.choice(stock_q_arr, size=min(k_init, n_elig), replace=False)
             state[chosen] = 1
             energy = qubo_res.evaluate_qubo_energy(state)
             t_start, t_end = max(1.0, abs(qubo_res.penalty_card) * 0.5), 1e-3
@@ -288,7 +298,7 @@ def run_optimization_job(
                 cand = state.copy()
                 # Mix single bit-flip and swap moves so cardinality subspaces mix rapidly
                 if n_elig >= 2 and rng.random() < 0.65:
-                    i, j = rng.choice(n_elig, size=2, replace=False)
+                    i, j = rng.choice(stock_q_arr, size=2, replace=False)
                     cand[i], cand[j] = cand[j], cand[i]
                 else:
                     flip_idx = int(rng.integers(0, qubo_res.total_qubits))
@@ -299,7 +309,7 @@ def run_optimization_job(
                     state = cand
                     energy = cand_energy
                 if step % 15 == 0 or step == req.sa_steps - 1:
-                    qiskit_bs = "".join(str(b) for b in state[:n_elig])[::-1]
+                    qiskit_bs = "".join(str(b) for b in state)[::-1]
                     visited_counts[qiskit_bs] = visited_counts.get(qiskit_bs, 0) + 1
         counts = visited_counts
         total_shots = sum(counts.values())
@@ -498,8 +508,12 @@ def run_optimization_job(
     raw_histogram = [
         {
             "bitstring_qiskit": bs,
-            "bitstring_tickers": bs[::-1][:n_elig],
-            "tickers": [eligible_tickers[i] for i, ch in enumerate(bs[::-1][:n_elig]) if ch == "1"],
+            "bitstring_tickers": _extract_stock_bitstring(bs, qubo_res.stock_qubit_indices),
+            "tickers": [
+                eligible_tickers[i]
+                for i, ch in enumerate(_extract_stock_bitstring(bs, qubo_res.stock_qubit_indices))
+                if ch == "1"
+            ],
             "count": int(cnt),
             "frequency": round(cnt / max(1, total_shots), 6),
         }
@@ -579,6 +593,8 @@ def finalize_ibm_run_from_counts(
         sectors,
         req.constraints,
         max_qubits_for_slack=settings.max_sim_qubits,
+        include_market_index_qubit=req.include_market_index_qubit,
+        benchmark_ticker=analytics_bundle["benchmark"]["ticker"],
     )
     total_shots = sum(counts.values()) or req.shots
     feasible_candidates, infeasible_candidates = _decode_and_score_candidates(
@@ -598,8 +614,12 @@ def finalize_ibm_run_from_counts(
     raw_histogram = [
         {
             "bitstring_qiskit": bs,
-            "bitstring_tickers": bs[::-1][:n_elig],
-            "tickers": [eligible_tickers[i] for i, ch in enumerate(bs[::-1][:n_elig]) if ch == "1"],
+            "bitstring_tickers": _extract_stock_bitstring(bs, qubo_res.stock_qubit_indices),
+            "tickers": [
+                eligible_tickers[i]
+                for i, ch in enumerate(_extract_stock_bitstring(bs, qubo_res.stock_qubit_indices))
+                if ch == "1"
+            ],
             "count": int(cnt),
             "frequency": round(cnt / max(1, total_shots), 6),
         }
@@ -650,6 +670,8 @@ def run_qaoa_beta_sweep(
         sectors,
         req.constraints,
         max_qubits_for_slack=settings.max_sim_qubits,
+        include_market_index_qubit=req.include_market_index_qubit,
+        benchmark_ticker=analytics_bundle["benchmark"]["ticker"],
     )
     qc, gammas, betas = build_qaoa_circuit(qubo_res, req.qaoa_depth_p)
     beta_grid = np.linspace(req.beta_min, req.beta_max, req.num_points)
@@ -696,7 +718,7 @@ def run_qaoa_beta_sweep(
 
         for bs, cnt in counts.items():
             bits_full = [int(ch) for ch in bs.replace(" ", "")[::-1][: qubo_res.total_qubits]]
-            asset_bits = bits_full[:n_elig]
+            asset_bits = [bits_full[q] for q in qubo_res.stock_qubit_indices]
             qubo_energy += cnt * qubo_res.evaluate_qubo_energy(np.array(bits_full))
             ok, _ = evaluate_candidate_feasibility(asset_bits, eligible_tickers, stock_metrics_map, req.constraints)
             if ok:

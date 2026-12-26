@@ -10,7 +10,7 @@ to a Qiskit SparsePauliOp Ising Hamiltonian.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
@@ -35,6 +35,9 @@ class QuboBuildResult:
     penalty_sector: float
     penalty_beta: float
     formulation_notes: list[str]
+    stock_qubit_indices: list[int] = field(default_factory=list)
+    market_index_qubit: int | None = None
+    qubit_labels: list[str] = field(default_factory=list)
 
     def evaluate_qubo_energy(self, full_bits: np.ndarray) -> float:
         b = np.asarray(full_bits, dtype=float)
@@ -51,6 +54,10 @@ class QuboBuildResult:
             "num_asset_qubits": self.num_asset_bits,
             "num_slack_qubits": self.num_slack_bits,
             "total_qubits": self.total_qubits,
+            "market_index_qubit": self.market_index_qubit,
+            "market_index_position_1based": (self.market_index_qubit + 1) if self.market_index_qubit is not None else None,
+            "qubit_labels": self.qubit_labels,
+            "stock_qubit_indices": self.stock_qubit_indices,
             "constant_offset": round(self.constant_offset, 6),
             "ising_offset": round(self.ising_offset, 6),
             "penalties": {
@@ -107,14 +114,40 @@ def build_qubo_and_ising(
     sectors: list[str],
     constraints: PortfolioConstraints,
     max_qubits_for_slack: int = 16,
+    include_market_index_qubit: bool = False,
+    benchmark_ticker: str = "SPY",
 ) -> QuboBuildResult:
     """Construct explicit QUBO matrix and Qiskit Ising SparsePauliOp for the portfolio problem."""
     n = len(tickers)
+    if include_market_index_qubit:
+        if n < 2 or n % 2 != 0:
+            raise ValueError(
+                f"Including the middle Market Index qubit requires an EVEN number of eligible stocks (2, 4, 6, ...); "
+                f"got {n} ({', '.join(tickers)})."
+            )
+        mid_idx_qubit: int | None = n // 2
+        base_qubits = n + 1
+        stock_qubit_indices = [q for q in range(base_qubits) if q != mid_idx_qubit]
+        qubit_labels = [
+            f"{benchmark_ticker} (Index)" if q == mid_idx_qubit else tickers[q if q < mid_idx_qubit else q - 1]
+            for q in range(base_qubits)
+        ]
+    else:
+        mid_idx_qubit = None
+        base_qubits = n
+        stock_qubit_indices = list(range(n))
+        qubit_labels = list(tickers)
+
     risk_lambda = constraints.risk_aversion_lambda
     notes: list[str] = [
         f"Financial objective: minimize {risk_lambda:.3f} * x^T Sigma x - mu^T x (lower is better).",
-        "Binary bit-to-ticker mapping: bit i corresponds to tickers[i]; Qiskit bitstrings are reversed from little-endian qubit order.",
+        "Binary bit-to-ticker mapping: Qiskit bitstrings are reversed from little-endian qubit order.",
     ]
+    if mid_idx_qubit is not None:
+        notes.append(
+            f"Market Index '{benchmark_ticker}' placed at middle qubit q[{mid_idx_qubit}] "
+            f"(1-based position (N/2)+1 = {mid_idx_qubit + 1} of {base_qubits}); stocks occupy {[f'q[{q}]' for q in stock_qubit_indices]}."
+        )
 
     # Estimate objective range for calibrated penalty magnitudes
     obj_scale = float(np.sum(np.abs(mu)) + risk_lambda * np.sum(np.abs(sigma)))
@@ -130,10 +163,11 @@ def build_qubo_and_ising(
     if constraints.exact_k is None and constraints.min_k is not None and constraints.max_k is not None:
         slack_range = constraints.max_k - constraints.min_k
         w_list = _slack_weights_for_range(slack_range)
-        if n + len(w_list) <= max_qubits_for_slack:
-            coeffs = {i: 1.0 for i in range(n)}
+        if base_qubits + len(w_list) <= max_qubits_for_slack:
+            coeffs = {stock_qubit_indices[i]: 1.0 for i in range(n)}
             for w in w_list:
-                coeffs[n + slack_bit_count] = float(w)
+                coeffs[base_qubits + slack_bit_count] = float(w)
+                qubit_labels.append(f"slack_{slack_bit_count}")
                 slack_bit_count += 1
             slack_specs.append((coeffs, float(constraints.max_k), penalty_card, "range_cardinality"))
             notes.append(
@@ -146,19 +180,29 @@ def build_qubo_and_ising(
                 f"using midpoint soft cardinality target K~{mid_k:.1f} + exact hard-constraint post-filtering."
             )
 
-    total_qubits = n + slack_bit_count
+    total_qubits = base_qubits + slack_bit_count
     Q = np.zeros((total_qubits, total_qubits), dtype=float)
     const = 0.0
 
     # 1. Mean-variance selection objective: lambda * x^T Sigma x - mu^T x
     for i in range(n):
-        Q[i, i] += risk_lambda * float(sigma[i, i]) - float(mu[i])
+        qi = stock_qubit_indices[i]
+        Q[qi, qi] += risk_lambda * float(sigma[i, i]) - float(mu[i])
         for j in range(i + 1, n):
-            Q[i, j] += 2.0 * risk_lambda * float(sigma[i, j])
+            qj = stock_qubit_indices[j]
+            Q[qi, qj] += 2.0 * risk_lambda * float(sigma[i, j])
+
+    # Optional Market Index middle-qubit Financial-Beta coupling
+    if mid_idx_qubit is not None:
+        Q[mid_idx_qubit, mid_idx_qubit] += -0.05 * float(np.mean(betas))
+        for i in range(n):
+            qi = stock_qubit_indices[i]
+            lo, hi = (mid_idx_qubit, qi) if mid_idx_qubit < qi else (qi, mid_idx_qubit)
+            Q[lo, hi] += 0.04 * float(betas[i])
 
     # 2. Cardinality penalty
     if constraints.exact_k is not None:
-        coeffs = {i: 1.0 for i in range(n)}
+        coeffs = {stock_qubit_indices[i]: 1.0 for i in range(n)}
         const = _add_linear_eq_penalty(Q, const, coeffs, float(constraints.exact_k), penalty_card)
         notes.append(f"Exact cardinality sum(x) = {constraints.exact_k} encoded with penalty A_card = {penalty_card:.3f}.")
     elif slack_specs:
@@ -167,19 +211,19 @@ def build_qubo_and_ising(
     else:
         assert constraints.min_k is not None and constraints.max_k is not None
         mid_k = 0.5 * (constraints.min_k + constraints.max_k)
-        coeffs = {i: 1.0 for i in range(n)}
+        coeffs = {stock_qubit_indices[i]: 1.0 for i in range(n)}
         const = _add_linear_eq_penalty(Q, const, coeffs, mid_k, penalty_card * 0.5)
 
     # 3. Mandatory / Excluded linear penalties
     mand_set = {t.strip().upper() for t in constraints.mandatory_tickers}
     excl_set = {t.strip().upper() for t in constraints.excluded_tickers}
     for i, t in enumerate(tickers):
+        qi = stock_qubit_indices[i]
         if t in mand_set:
-            # penalty * (1 - x_i) = penalty - penalty * x_i
             const += penalty_card
-            Q[i, i] -= penalty_card
+            Q[qi, qi] -= penalty_card
         if t in excl_set:
-            Q[i, i] += penalty_card
+            Q[qi, qi] += penalty_card
 
     # 4. Sector caps (exact slack bits if within qubit budget, else soft quadratic cap above threshold)
     sector_groups: dict[str, list[int]] = {}
@@ -189,18 +233,17 @@ def build_qubo_and_ising(
     for sec, idxs in sector_groups.items():
         cap = constraints.sector_caps.get(sec, constraints.max_per_sector)
         if cap is not None and len(idxs) > cap:
-            # Penalize pairwise co-selection within over-represented sector when cap == 1,
-            # or use slack qubits if budget allows; otherwise soft excess penalty toward cap
             if cap == 1:
                 for a in range(len(idxs)):
                     for b in range(a + 1, len(idxs)):
-                        Q[idxs[a], idxs[b]] += 2.0 * penalty_sector
+                        qa, qb = stock_qubit_indices[idxs[a]], stock_qubit_indices[idxs[b]]
+                        Q[min(qa, qb), max(qa, qb)] += 2.0 * penalty_sector
                 notes.append(f"Sector '{sec}' cap <= 1 encoded exactly via pairwise exclusion penalty (0 slack qubits).")
             else:
-                # Soft penalty centering around min(cap, len(idxs)) on excess pairs
                 for a in range(len(idxs)):
                     for b in range(a + 1, len(idxs)):
-                        Q[idxs[a], idxs[b]] += penalty_sector / max(1, cap)
+                        qa, qb = stock_qubit_indices[idxs[a]], stock_qubit_indices[idxs[b]]
+                        Q[min(qa, qb), max(qa, qb)] += penalty_sector / max(1, cap)
                 notes.append(f"Sector '{sec}' cap <= {cap} encoded via quadratic co-selection pressure + hard post-filter.")
 
     # 5. Soft Financial Beta guidance if max_portfolio_beta is specified
@@ -209,7 +252,8 @@ def build_qubo_and_ising(
         excess = np.maximum(0.0, betas - constraints.max_portfolio_beta)
         for i in range(n):
             if excess[i] > 0:
-                Q[i, i] += penalty_beta * (excess[i] / max(1.0, k_ref))
+                qi = stock_qubit_indices[i]
+                Q[qi, qi] += penalty_beta * (excess[i] / max(1.0, k_ref))
         notes.append(
             f"Max portfolio Financial Beta <= {constraints.max_portfolio_beta:.2f} applied as soft QUBO tilt + exact candidate filter."
         )
@@ -269,4 +313,7 @@ def build_qubo_and_ising(
         penalty_sector=penalty_sector,
         penalty_beta=penalty_beta,
         formulation_notes=notes,
+        stock_qubit_indices=stock_qubit_indices,
+        market_index_qubit=mid_idx_qubit,
+        qubit_labels=qubit_labels,
     )

@@ -333,6 +333,12 @@
                 <label for="customBetaInput">Custom QAOA &beta; Angles (optional)</label>
                 <input id="customBetaInput" type="text" placeholder="e.g. 0.50, 0.25 (length p)" />
               </div>
+              <div class="span-2">
+                <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:4px">
+                  <input id="optIncludeMarketIndex" type="checkbox" checked style="width:auto" />
+                  <span>Include Market Index Qubit at middle <code>q[n/2]</code> (Pos <code>(n/2)+1</code>; requires <strong>even</strong> number of stocks &rarr; <code>N+1</code> qubits, e.g. 4 stocks + 1 Index = <code>q[0]..q[4]</code>)</span>
+                </label>
+              </div>
               <div id="ibmOptionsPanel" class="hidden span-2 info-panel" style="margin:4px 0 0">
                 <div class="card-header-row" style="margin-bottom:8px">
                   <strong>IBM Quantum Runtime Execution Options</strong>
