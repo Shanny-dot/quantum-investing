@@ -155,14 +155,18 @@ def test_even_stocks_plus_market_index_hub_circuit(monkeypatch):
 
 def test_first_constraint_excludes_beta_outside_0_to_1_from_circuit(monkeypatch):
     monkeypatch.delenv("OUVC_ACCESS_PASSWORD", raising=False)
+    import math
+
     # AAPL and NVDA have Beta > 1; PG and LLY have Beta in [0, 1].
     # With require_stock_beta_0_to_1=True, AAPL and NVDA must NOT enter the circuit or calculations.
+    # Market Index SPY uses market_index_rise_prob=0.60 directly (no Beta) -> theta = 2*asin(sqrt(0.60)).
     res = client.post(
         "/api/circuit-lab/run",
         json={
             "market_request": {"tickers": ["AAPL", "NVDA", "PG", "LLY"], "benchmark": "SPY", "provider": "local_research", "period": "1y"},
             "require_stock_beta_0_to_1": True,
             "circuit_template": "even_stocks_market_index",
+            "market_index_rise_prob": 0.60,
             "shots": 256,
         },
     )
@@ -174,8 +178,12 @@ def test_first_constraint_excludes_beta_outside_0_to_1_from_circuit(monkeypatch)
     excluded_tickers = {e["ticker"] for e in body["excluded_by_beta_constraint"]}
     assert excluded_tickers == {"AAPL", "NVDA"}
     for sp in body["stock_predictions"]:
-        assert sp["ticker"] not in {"AAPL", "NVDA"}
-        assert 0.0 <= sp["financial_beta"] <= 1.0
-        if sp["role"] == "stock":
-            # Default beta_encoding_mode is one_minus_beta: prior_prob_p == 1 - B
+        if sp["role"] == "market_index":
+            assert sp["financial_beta"] is None
+            assert sp["prior_prob_p"] == pytest.approx(0.60, abs=1e-4)
+            assert sp["ry_theta_rad"] == pytest.approx(2.0 * math.asin(math.sqrt(0.60)), abs=1e-3)
+        else:
+            assert sp["ticker"] not in {"AAPL", "NVDA"}
+            assert 0.0 <= sp["financial_beta"] <= 1.0
             assert sp["prior_prob_p"] == pytest.approx(1.0 - sp["financial_beta"], abs=1e-3)
+            assert sp["ry_theta_rad"] == pytest.approx(2.0 * math.asin(math.sqrt(1.0 - sp["financial_beta"])), abs=1e-3)

@@ -560,6 +560,10 @@
                 </select>
               </div>
               <div>
+                <label for="clMarketRiseProb">Market Index Rising Prob p (0&ndash;1, No Beta)</label>
+                <input id="clMarketRiseProb" type="number" step="0.05" min="0" max="1" value="0.60" />
+              </div>
+              <div>
                 <label for="clBetaMode">Financial Beta Encoding Rule</label>
                 <select id="clBetaMode">
                   <option value="one_minus_beta" selected>1 - Beta Probability (p = 1 - B, &theta; = 2 asin &radic;(1 - B))</option>

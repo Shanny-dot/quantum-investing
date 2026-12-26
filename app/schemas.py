@@ -230,6 +230,7 @@ class CircuitLabRequest(BaseModel):
     require_stock_beta_0_to_1: bool = False
     circuit_template: CircuitTemplate = CircuitTemplate.EVEN_STOCKS_MARKET_INDEX
     beta_encoding_mode: BetaEncodingMode = BetaEncodingMode.ONE_MINUS_BETA
+    market_index_rise_prob: float = Field(default=0.60, ge=0.0, le=1.0)
     target_financial_beta: float = Field(default=1.0, gt=0.0, le=5.0)
     beta_scale: float = Field(default=0.6, ge=-3.14, le=3.14)
     base_theta: float = Field(default=1.2, ge=0.0, le=6.2832)

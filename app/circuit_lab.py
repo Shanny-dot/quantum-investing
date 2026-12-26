@@ -193,8 +193,8 @@ def run_circuit_lab(
     if is_even_plus_index:
         total_circuit_qubits = n + 1
         mid_index_qubit = n // 2
-        bench_sharpe_tilt = float(bench_info["annualized_return"]) / max(0.05, float(bench_info["annualized_volatility"]))
-        p_mkt = float(np.clip(0.5 + 0.25 * bench_sharpe_tilt, 0.25, 0.75))
+        # Market Index has NO stock Beta: use direct market_index_rise_prob -> theta = 2 * asin(sqrt(p_index))
+        p_mkt = float(np.clip(req.market_index_rise_prob, 0.0, 1.0))
         auto_theta_mkt = float(2.0 * math.asin(math.sqrt(p_mkt)))
         override_mkt = req.custom_thetas.get(bench_ticker)
         theta_market = float(override_mkt) if override_mkt is not None else auto_theta_mkt
@@ -210,7 +210,7 @@ def run_circuit_lab(
                         "qubit": q,
                         "ticker": bench_ticker,
                         "role": "market_index",
-                        "financial_beta": 1.0,
+                        "financial_beta": None,
                         "theta_rad": round(theta_market, 4),
                         "is_overridden": override_mkt is not None,
                         "implied_single_qubit_prob": round(p_mkt_used, 4),
@@ -233,9 +233,9 @@ def run_circuit_lab(
                     }
                 )
         encoding_formula = (
-            f"Even-Stocks + 1 Market Index Hub ({n} even stocks + {bench_ticker} at middle qubit q[{mid_index_qubit}] / "
-            f"position (N/2)+1 = {mid_index_qubit + 1} of {total_circuit_qubits}): "
-            f"Mode={req.beta_encoding_mode.value}, target Financial Beta={req.target_financial_beta:.2f}, scale={req.beta_scale:.2f}."
+            f"Stocks ({n}): p = 1 - Beta -> theta = 2*asin(sqrt(p)) | "
+            f"Market Index ({bench_ticker} at middle q[{mid_index_qubit}], pos (N/2)+1={mid_index_qubit + 1}): "
+            f"p_rise = {p_mkt_used:.2%} (no Beta) -> theta = 2*asin(sqrt({p_mkt_used:.4f})) = {theta_market:.4f} rad."
         )
     else:
         total_circuit_qubits = n
@@ -440,7 +440,7 @@ def run_circuit_lab(
                     "company": f"Market Benchmark ({bench_ticker})",
                     "sector": "Market Index",
                     "latest_price": round(p0, 2),
-                    "financial_beta": 1.0,
+                    "financial_beta": None,
                     "ry_theta_rad": round(theta_market, 4),
                     "prior_prob_p": round(p_mkt_used, 4),
                     "quantum_selection_prob": round(marg_prob, 4),

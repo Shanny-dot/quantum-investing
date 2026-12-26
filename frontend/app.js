@@ -1005,33 +1005,51 @@ function renderCircuitLabQubitTable() {
   const n = circuitTickers.length;
 
   let rowsList = [];
+  const mktRiseProb = Math.min(1, Math.max(0, parseFloat($("clMarketRiseProb")?.value || "0.60")));
+  const mktThetaAuto = 2 * Math.asin(Math.sqrt(mktRiseProb));
+
   if (isEvenPlusIdx && n >= 2 && n % 2 === 0) {
     const mid = n / 2;
     for (let q = 0; q < n + 1; q++) {
       if (q === mid) {
-        rowsList.push({ q, ticker: bench, role: "market_index", beta: "1.000", price: "Index" });
+        rowsList.push({
+          q,
+          ticker: bench,
+          role: "market_index",
+          beta: "N/A (No Beta)",
+          price: "Index",
+          autoHint: `Auto: ${mktThetaAuto.toFixed(4)} rad (p=${mktRiseProb.toFixed(2)})`,
+        });
       } else {
         const sIdx = q < mid ? q : q - 1;
         const t = circuitTickers[sIdx];
         const m = metricsMap[t];
+        const bVal = m && m.calculated_beta != null ? Number(m.calculated_beta) : null;
+        const pVal = bVal != null ? Math.min(1, Math.max(0, 1 - bVal)) : null;
+        const thAuto = pVal != null ? 2 * Math.asin(Math.sqrt(pVal)) : null;
         rowsList.push({
           q,
           ticker: t,
           role: "stock",
-          beta: m && m.calculated_beta != null ? Number(m.calculated_beta).toFixed(3) : "—",
+          beta: bVal != null ? bVal.toFixed(3) : "—",
           price: m ? `$${Number(m.latest_price).toFixed(2)}` : "—",
+          autoHint: thAuto != null ? `Auto: ${thAuto.toFixed(4)} rad (p=${pVal.toFixed(2)})` : "Auto from Beta",
         });
       }
     }
   } else {
     rowsList = circuitTickers.map((t, i) => {
       const m = metricsMap[t];
+      const bVal = m && m.calculated_beta != null ? Number(m.calculated_beta) : null;
+      const pVal = bVal != null ? Math.min(1, Math.max(0, 1 - bVal)) : null;
+      const thAuto = pVal != null ? 2 * Math.asin(Math.sqrt(pVal)) : null;
       return {
         q: i,
         ticker: t,
         role: "stock",
-        beta: m && m.calculated_beta != null ? Number(m.calculated_beta).toFixed(3) : "—",
+        beta: bVal != null ? bVal.toFixed(3) : "—",
         price: m ? `$${Number(m.latest_price).toFixed(2)}` : "—",
+        autoHint: thAuto != null ? `Auto: ${thAuto.toFixed(4)} rad (p=${pVal.toFixed(2)})` : "Auto from Beta",
       };
     });
   }
@@ -1070,13 +1088,13 @@ function renderCircuitLabQubitTable() {
       .map((r) => {
         const val = existingOverrides[r.ticker] || "";
         const posLabel = `q[${r.q}]` + (isEvenPlusIdx && r.role === "market_index" ? ` (Pos ${r.q + 1}/${n + 1})` : "");
-        const roleTag = r.role === "market_index" ? ` <span class="badge badge-info">Market Index (Left RY)</span>` : ` <span class="hint">(Right RY)</span>`;
+        const roleTag = r.role === "market_index" ? ` <span class="badge badge-info">Market Index (p_rise &rarr; RY)</span>` : ` <span class="hint">(1 - Beta &rarr; RY)</span>`;
         return `<tr>
           <td class="mono">${posLabel}</td>
           <td class="mono"><strong>${r.ticker}</strong>${isEvenPlusIdx ? roleTag : ""}</td>
           <td class="mono">${r.beta}</td>
           <td class="mono">${r.price}</td>
-          <td><input class="cl-theta-input" data-ticker="${r.ticker}" type="number" step="0.05" min="0" max="6.283" placeholder="Auto from Beta" value="${val}" style="max-width:135px" /></td>
+          <td><input class="cl-theta-input" data-ticker="${r.ticker}" type="number" step="0.05" min="0" max="6.283" placeholder="${r.autoHint}" value="${val}" style="max-width:175px" /></td>
         </tr>`;
       })
       .join("");
@@ -1125,6 +1143,10 @@ $("benchmarkSelect")?.addEventListener("change", (e) => {
 $("clMarketIndex")?.addEventListener("change", async (e) => {
   $("benchmarkSelect").value = e.target.value;
   await refreshAnalytics();
+  renderCircuitLabQubitTable();
+});
+
+$("clMarketRiseProb")?.addEventListener("input", () => {
   renderCircuitLabQubitTable();
 });
 
@@ -1215,6 +1237,7 @@ $("clRunBtn")?.addEventListener("click", async () => {
         require_stock_beta_0_to_1: $("clRequireBeta01") ? $("clRequireBeta01").checked : false,
         circuit_template: $("clTemplate").value,
         beta_encoding_mode: $("clBetaMode").value,
+        market_index_rise_prob: parseFloat($("clMarketRiseProb")?.value || "0.60"),
         target_financial_beta: parseFloat($("clTargetBeta").value || "1.0"),
         beta_scale: parseFloat($("clBetaScale").value || "0.6"),
         base_theta: parseFloat($("clBaseTheta").value || "1.2"),
@@ -1288,8 +1311,8 @@ $("clRunBtn")?.addEventListener("click", async () => {
         <td class="mono"><strong>${sp.ticker}</strong></td>
         <td>${sp.sector}</td>
         <td class="mono">$${sp.latest_price.toFixed(2)}</td>
-        <td class="mono">${sp.financial_beta != null ? sp.financial_beta.toFixed(3) : "—"}</td>
-        <td class="mono"><strong>${sp.prior_prob_p != null ? (sp.prior_prob_p * 100).toFixed(1) + "%" : "—"}</strong></td>
+        <td class="mono">${sp.role === "market_index" ? "N/A (No Beta)" : (sp.financial_beta != null ? sp.financial_beta.toFixed(3) : "—")}</td>
+        <td class="mono"><strong>${sp.prior_prob_p != null ? (sp.prior_prob_p * 100).toFixed(1) + "%" + (sp.role === "market_index" ? " (Index p)" : " (1-B)") : "—"}</strong></td>
         <td class="mono">${sp.ry_theta_rad}</td>
         <td class="mono"><strong>${(sp.quantum_selection_prob * 100).toFixed(1)}%</strong></td>
         <td class="mono">$${sp.est_5d_mid_price.toFixed(2)}</td>
