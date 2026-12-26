@@ -1289,6 +1289,7 @@ $("clRunBtn")?.addEventListener("click", async () => {
         <td>${sp.sector}</td>
         <td class="mono">$${sp.latest_price.toFixed(2)}</td>
         <td class="mono">${sp.financial_beta != null ? sp.financial_beta.toFixed(3) : "—"}</td>
+        <td class="mono"><strong>${sp.prior_prob_p != null ? (sp.prior_prob_p * 100).toFixed(1) + "%" : "—"}</strong></td>
         <td class="mono">${sp.ry_theta_rad}</td>
         <td class="mono"><strong>${(sp.quantum_selection_prob * 100).toFixed(1)}%</strong></td>
         <td class="mono">$${sp.est_5d_mid_price.toFixed(2)}</td>

@@ -38,6 +38,11 @@ def compute_ry_theta_from_beta(
     base_theta: float,
 ) -> tuple[float, float]:
     """Map a stock's Financial Beta to an RY rotation angle theta (radians) and implied prior prob."""
+    if mode == BetaEncodingMode.ONE_MINUS_BETA:
+        p = float(np.clip(1.0 - financial_beta, 0.0, 1.0))
+        theta = float(2.0 * math.asin(math.sqrt(p)))
+        return theta, p
+
     if mode == BetaEncodingMode.DIRECT_BETA_ANGLE:
         theta = float(np.clip(base_theta + scale * (financial_beta - 1.0), 0.05, math.pi - 0.05))
         implied_p = float(math.sin(theta / 2.0) ** 2)
@@ -437,6 +442,7 @@ def run_circuit_lab(
                     "latest_price": round(p0, 2),
                     "financial_beta": 1.0,
                     "ry_theta_rad": round(theta_market, 4),
+                    "prior_prob_p": round(p_mkt_used, 4),
                     "quantum_selection_prob": round(marg_prob, 4),
                     "est_5d_mid_price": round(p0 * math.exp(mu_5d), 2),
                     "est_5d_band_low": round(p0 * math.exp(mu_5d - sigma_5d), 2),
@@ -466,6 +472,7 @@ def run_circuit_lab(
                 "latest_price": round(p0, 2),
                 "financial_beta": m["calculated_beta"],
                 "ry_theta_rad": round(thetas[s_idx], 4),
+                "prior_prob_p": round(stock_implied_probs[s_idx], 4),
                 "quantum_selection_prob": round(marg_prob, 4),
                 "est_5d_mid_price": round(p0 * math.exp(mu_5d), 2),
                 "est_5d_band_low": round(p0 * math.exp(mu_5d - sigma_5d), 2),

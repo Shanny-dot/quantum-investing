@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -175,3 +176,6 @@ def test_first_constraint_excludes_beta_outside_0_to_1_from_circuit(monkeypatch)
     for sp in body["stock_predictions"]:
         assert sp["ticker"] not in {"AAPL", "NVDA"}
         assert 0.0 <= sp["financial_beta"] <= 1.0
+        if sp["role"] == "stock":
+            # Default beta_encoding_mode is one_minus_beta: prior_prob_p == 1 - B
+            assert sp["prior_prob_p"] == pytest.approx(1.0 - sp["financial_beta"], abs=1e-3)

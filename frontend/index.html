@@ -562,7 +562,8 @@
               <div>
                 <label for="clBetaMode">Financial Beta Encoding Rule</label>
                 <select id="clBetaMode">
-                  <option value="target_beta_tilt" selected>Target-Beta Tilted RY (&theta; = 2 asin &radic;p(&beta;))</option>
+                  <option value="one_minus_beta" selected>1 - Beta Probability (p = 1 - B, &theta; = 2 asin &radic;(1 - B))</option>
+                  <option value="target_beta_tilt">Target-Beta Tilted RY (&theta; = 2 asin &radic;p(&beta;))</option>
                   <option value="direct_beta_angle">Direct Financial Beta Angle (&theta; = &theta;&#8320; + s(&beta;-1))</option>
                   <option value="qaoa_cost_mixer">QAOA Financial Beta Cost + QAOA &beta; Mixer</option>
                 </select>
@@ -665,8 +666,8 @@
               <table>
                 <thead>
                   <tr>
-                    <th>Qubit</th><th>Ticker</th><th>Sector</th><th>Latest Price</th><th>O-UVC Financial Beta</th>
-                    <th>RY &theta; (rad)</th><th>Quantum Sel. Prob</th><th>1W Est. Mid</th><th>1W 1-&sigma; Price Band</th>
+                    <th>Qubit</th><th>Ticker</th><th>Sector</th><th>Latest Price</th><th>O-UVC Financial Beta (B)</th>
+                    <th>Prior Prob p (1 - B)</th><th>RY &theta; (rad)</th><th>Circuit Meas. Prob</th><th>1W Est. Mid</th><th>1W 1-&sigma; Price Band</th>
                     <th>Ann. Return</th><th>Ann. Vol</th><th>Sharpe</th>
                   </tr>
                 </thead>
