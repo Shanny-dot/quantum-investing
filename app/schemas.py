@@ -207,6 +207,7 @@ class BetaSweepRequest(BaseModel):
 
 
 class CircuitTemplate(str, Enum):
+    EVEN_STOCKS_MARKET_INDEX = "even_stocks_market_index"
     RY_CNOT_COMPOSER = "ry_cnot_composer"
     BETA_RISK_COUPLED = "beta_risk_coupled"
     QAOA_PORTFOLIO = "qaoa_portfolio"

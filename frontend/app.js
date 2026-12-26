@@ -977,25 +977,71 @@ function renderCircuitLabQubitTable() {
     if (inp.value.trim() !== "") existingOverrides[inp.dataset.ticker] = inp.value;
   });
 
-  tbody.innerHTML = state.tickers
-    .map((t, i) => {
+  const isEvenPlusIdx = $("clTemplate")?.value === "even_stocks_market_index";
+  const bench = $("benchmarkSelect")?.value || "SPY";
+  const n = state.tickers.length;
+
+  let rowsList = [];
+  if (isEvenPlusIdx && n >= 2 && n % 2 === 0) {
+    const mid = n / 2;
+    for (let q = 0; q < n + 1; q++) {
+      if (q === mid) {
+        rowsList.push({ q, ticker: bench, role: "market_index", beta: "1.000", price: "Index" });
+      } else {
+        const sIdx = q < mid ? q : q - 1;
+        const t = state.tickers[sIdx];
+        const m = metricsMap[t];
+        rowsList.push({
+          q,
+          ticker: t,
+          role: "stock",
+          beta: m && m.calculated_beta != null ? Number(m.calculated_beta).toFixed(3) : "—",
+          price: m ? `$${Number(m.latest_price).toFixed(2)}` : "—",
+        });
+      }
+    }
+  } else {
+    rowsList = state.tickers.map((t, i) => {
       const m = metricsMap[t];
-      const betaTxt = m && m.calculated_beta != null ? Number(m.calculated_beta).toFixed(3) : "—";
-      const priceTxt = m ? `$${Number(m.latest_price).toFixed(2)}` : "—";
-      const val = existingOverrides[t] || "";
-      return `<tr>
-        <td class="mono">q[${i}]</td>
-        <td class="mono"><strong>${t}</strong></td>
-        <td class="mono">${betaTxt}</td>
-        <td class="mono">${priceTxt}</td>
-        <td><input class="cl-theta-input" data-ticker="${t}" type="number" step="0.05" min="0" max="6.283" placeholder="Auto from Beta" value="${val}" style="max-width:135px" /></td>
-      </tr>`;
-    })
-    .join("");
+      return {
+        q: i,
+        ticker: t,
+        role: "stock",
+        beta: m && m.calculated_beta != null ? Number(m.calculated_beta).toFixed(3) : "—",
+        price: m ? `$${Number(m.latest_price).toFixed(2)}` : "—",
+      };
+    });
+  }
+
+  let warnRow = "";
+  if (isEvenPlusIdx && (n < 2 || n % 2 !== 0)) {
+    warnRow = `<tr><td colspan="5"><div class="alert alert-warn" style="margin:0">Even-Stocks + 1 Market Index requires an <strong>even</strong> number of stocks (2, 4, 6, 8...). Currently ${n} stock(s) selected — add or remove 1 stock in Tab 1.</div></td></tr>`;
+  }
+
+  tbody.innerHTML =
+    warnRow +
+    rowsList
+      .map((r) => {
+        const val = existingOverrides[r.ticker] || "";
+        const roleTag = r.role === "market_index" ? ` <span class="badge badge-info">Market Index (Left RY)</span>` : ` <span class="hint">(Right RY)</span>`;
+        return `<tr>
+          <td class="mono">q[${r.q}]</td>
+          <td class="mono"><strong>${r.ticker}</strong>${isEvenPlusIdx ? roleTag : ""}</td>
+          <td class="mono">${r.beta}</td>
+          <td class="mono">${r.price}</td>
+          <td><input class="cl-theta-input" data-ticker="${r.ticker}" type="number" step="0.05" min="0" max="6.283" placeholder="Auto from Beta" value="${val}" style="max-width:135px" /></td>
+        </tr>`;
+      })
+      .join("");
 }
 
 $("clTemplate")?.addEventListener("change", (e) => {
   $("clCustomQasmWrap").classList.toggle("hidden", e.target.value !== "custom_qasm");
+  renderCircuitLabQubitTable();
+});
+
+$("benchmarkSelect")?.addEventListener("change", () => {
+  renderCircuitLabQubitTable();
 });
 
 $("clLoadSampleQasmBtn")?.addEventListener("click", () => {
@@ -1012,7 +1058,7 @@ function renderComposerSvg(container, numQubits, tickers, gates) {
   const cols = Math.max(4, Math.min(18, gates.length + 1));
   const rowH = 38;
   const colW = 68;
-  const padL = 95;
+  const padL = 132;
   const w = padL + cols * colW + 30;
   const h = numQubits * rowH + 28;
 
@@ -1107,7 +1153,7 @@ $("clRunBtn")?.addEventListener("click", async () => {
     $("clResultsArea").classList.remove("hidden");
     $("clDisclaimerBanner").textContent = `${res.disclaimer} (${res.encoding_formula})`;
 
-    renderComposerSvg($("clSvgCircuitBox"), res.qubit_count, state.tickers, res.gates);
+    renderComposerSvg($("clSvgCircuitBox"), res.qubit_count, res.qubit_labels || state.tickers, res.gates);
 
     // Populate computed RY angles into table placeholders so user sees exact encoded angles
     const encMap = Object.fromEntries(res.qubit_encodings.map((e) => [e.ticker, e]));

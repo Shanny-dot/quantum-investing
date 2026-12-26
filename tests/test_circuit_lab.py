@@ -93,3 +93,43 @@ ry(2.4) q[2];"""
     assert len(body["ranked_portfolios"]) > 0
     scores = [p["objective_score"] for p in body["ranked_portfolios"]]
     assert scores == sorted(scores)
+
+
+def test_even_stocks_plus_market_index_hub_circuit(monkeypatch):
+    monkeypatch.delenv("OUVC_ACCESS_PASSWORD", raising=False)
+
+    # Odd number of stocks must be rejected with a clear message
+    odd_res = client.post(
+        "/api/circuit-lab/run",
+        json={
+            "market_request": {"tickers": ["AAPL", "MSFT", "NVDA"], "benchmark": "SPY", "provider": "local_research", "period": "1y"},
+            "circuit_template": "even_stocks_market_index",
+        },
+    )
+    assert odd_res.status_code == 400
+    assert "EVEN" in odd_res.json()["detail"]
+
+    # Even number of stocks (4 stocks) + 1 Market Index (SPY) => 5 qubits, SPY at middle q[2]
+    ok_res = client.post(
+        "/api/circuit-lab/run",
+        json={
+            "market_request": {"tickers": ["AAPL", "MSFT", "PG", "JPM"], "benchmark": "SPY", "provider": "local_research", "period": "1y"},
+            "circuit_template": "even_stocks_market_index",
+            "shots": 512,
+        },
+    )
+    assert ok_res.status_code == 200
+    body = ok_res.json()
+    assert body["qubit_count"] == 5
+    assert body["market_index_qubit"] == 2
+    assert body["qubit_labels"] == ["AAPL", "MSFT", "SPY (Index)", "PG", "JPM"]
+    assert len(body["basis_probabilities"]) == 32  # 2^5 = 32 basis states
+    assert len(body["stock_predictions"]) == 5
+    assert body["stock_predictions"][2]["role"] == "market_index"
+    # Verify SPY q[2] has RY on left of CNOTs and all 4 stock qubits have RY strictly to the right of their CNOT
+    gates = body["gates"]
+    assert gates[0]["name"] == "RY" and gates[0]["qubits"] == [2]
+    cx_pos = {g["qubits"][1]: idx for idx, g in enumerate(gates) if g["name"] == "CX"}
+    ry_pos = {g["qubits"][0]: idx for idx, g in enumerate(gates) if g["name"] == "RY"}
+    for stock_q in (0, 1, 3, 4):
+        assert ry_pos[stock_q] > cx_pos[stock_q]
