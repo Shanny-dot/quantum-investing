@@ -202,7 +202,8 @@ def run_circuit_lab(
                     }
                 )
         encoding_formula = (
-            f"Even-Stocks + 1 Market Index Hub ({n} stocks + {bench_ticker} at middle q[{mid_index_qubit}]): "
+            f"Even-Stocks + 1 Market Index Hub ({n} even stocks + {bench_ticker} at middle qubit q[{mid_index_qubit}] / "
+            f"position (N/2)+1 = {mid_index_qubit + 1} of {total_circuit_qubits}): "
             f"Mode={req.beta_encoding_mode.value}, target Financial Beta={req.target_financial_beta:.2f}, scale={req.beta_scale:.2f}."
         )
     else:
@@ -505,6 +506,7 @@ def run_circuit_lab(
         "qubit_count": qc.num_qubits,
         "qubit_labels": qubit_labels,
         "market_index_qubit": mid_index_qubit,
+        "market_index_position_1based": (mid_index_qubit + 1) if mid_index_qubit is not None else None,
         "circuit_depth": qc.depth(),
         "gate_counts": {str(k): int(v) for k, v in qc.count_ops().items()},
         "qubit_encodings": qubit_encodings,

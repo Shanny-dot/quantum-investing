@@ -122,7 +122,24 @@ def test_even_stocks_plus_market_index_hub_circuit(monkeypatch):
     body = ok_res.json()
     assert body["qubit_count"] == 5
     assert body["market_index_qubit"] == 2
+    assert body["market_index_position_1based"] == 3  # (4/2) + 1 = 3rd qubit
     assert body["qubit_labels"] == ["AAPL", "MSFT", "SPY (Index)", "PG", "JPM"]
+
+    # Also verify DIA benchmark works as middle Market Index for 2 stocks => 3 qubits, pos (2/2)+1 = 2 (q[1])
+    dia_res = client.post(
+        "/api/circuit-lab/run",
+        json={
+            "market_request": {"tickers": ["AAPL", "NVDA"], "benchmark": "DIA", "provider": "local_research", "period": "1y"},
+            "circuit_template": "even_stocks_market_index",
+            "shots": 256,
+        },
+    )
+    assert dia_res.status_code == 200
+    dia_body = dia_res.json()
+    assert dia_body["qubit_count"] == 3
+    assert dia_body["market_index_qubit"] == 1
+    assert dia_body["market_index_position_1based"] == 2
+    assert dia_body["qubit_labels"] == ["AAPL", "DIA (Index)", "NVDA"]
     assert len(body["basis_probabilities"]) == 32  # 2^5 = 32 basis states
     assert len(body["stock_predictions"]) == 5
     assert body["stock_predictions"][2]["role"] == "market_index"

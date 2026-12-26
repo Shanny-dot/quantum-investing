@@ -51,6 +51,8 @@ RESEARCH_CATALOG: dict[str, UniverseSecurity] = {
     "SPY": UniverseSecurity("SPY", "SPDR S&P 500 ETF Trust", "NYSE Arca", "USD", "Benchmark", "Broad Equity ETF", 580.0, 62.0, 1.00, 0.115, 0.16, 1.00, 0.00),
     "QQQ": UniverseSecurity("QQQ", "Invesco QQQ Trust", "NASDAQ", "USD", "Benchmark", "Large-Cap Growth ETF", 295.0, 41.0, 1.18, 0.145, 0.21, 1.18, 0.45),
     "IWM": UniverseSecurity("IWM", "iShares Russell 2000 ETF", "NYSE Arca", "USD", "Benchmark", "Small-Cap Equity ETF", 72.0, 29.0, 1.12, 0.085, 0.22, 1.10, -0.15),
+    "DIA": UniverseSecurity("DIA", "SPDR Dow Jones Industrial Average ETF", "NYSE Arca", "USD", "Benchmark", "Large-Cap Value ETF", 38.0, 4.2, 0.92, 0.102, 0.15, 0.92, 0.10),
+    "VTI": UniverseSecurity("VTI", "Vanguard Total Stock Market ETF", "NYSE Arca", "USD", "Benchmark", "Total US Market ETF", 455.0, 3.8, 1.01, 0.114, 0.16, 1.01, 0.00),
     # Technology
     "AAPL": UniverseSecurity("AAPL", "Apple Inc.", "NASDAQ", "USD", "Technology", "Consumer Hardware", 3450.0, 54.2, 1.19, 0.165, 0.24, 1.18, 0.55),
     "MSFT": UniverseSecurity("MSFT", "Microsoft Corporation", "NASDAQ", "USD", "Technology", "Enterprise Software", 3180.0, 23.8, 1.08, 0.175, 0.23, 1.10, 0.58),
@@ -77,7 +79,7 @@ RESEARCH_CATALOG: dict[str, UniverseSecurity] = {
     "FB": UniverseSecurity("FB", "Meta Platforms, Inc. (Renamed from FB -> META)", "NASDAQ", "USD", "Communication Services", "Interactive Media", 1420.0, 16.0, 1.28, 0.195, 0.34, 1.26, 0.50, status="renamed", status_note="Ticker FB was renamed to META; mapped or flagged for review."),
 }
 
-BENCHMARKS = {"SPY", "QQQ", "IWM"}
+BENCHMARKS = {"SPY", "QQQ", "IWM", "DIA", "VTI"}
 
 
 def _generate_trading_calendar(end_day: date, num_sessions: int = 1320) -> pd.DatetimeIndex:

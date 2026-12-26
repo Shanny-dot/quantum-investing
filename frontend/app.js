@@ -67,6 +67,7 @@ function selectProject(projectId) {
   $("projectSelect").value = proj.project_id;
   $("projName").value = proj.name;
   $("benchmarkSelect").value = proj.benchmark;
+  if ($("clMarketIndex")) $("clMarketIndex").value = proj.benchmark;
   $("providerSelect").value = proj.provider;
   state.tickers = [...proj.tickers];
   renderSelectedChips();
@@ -1014,8 +1015,20 @@ function renderCircuitLabQubitTable() {
   }
 
   let warnRow = "";
+  const runBtn = $("clRunBtn");
   if (isEvenPlusIdx && (n < 2 || n % 2 !== 0)) {
-    warnRow = `<tr><td colspan="5"><div class="alert alert-warn" style="margin:0">Even-Stocks + 1 Market Index requires an <strong>even</strong> number of stocks (2, 4, 6, 8...). Currently ${n} stock(s) selected — add or remove 1 stock in Tab 1.</div></td></tr>`;
+    if (runBtn) runBtn.disabled = true;
+    warnRow = `<tr><td colspan="5">
+      <div class="alert alert-warn" style="margin:0;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+        <span><strong>Even Stocks Required:</strong> Pick an even number of stocks (2, 4, 6, 8...) + 1 Market Index at position (n/2)+1. Currently <strong>${n}</strong> stock(s) selected.</span>
+        <span style="display:flex;gap:6px">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="clAdjustStockCount(1)">+ Add 1 Stock</button>
+          ${n > 2 ? `<button type="button" class="btn btn-secondary btn-sm" onclick="clAdjustStockCount(-1)">- Remove Last</button>` : ""}
+        </span>
+      </div>
+    </td></tr>`;
+  } else if (runBtn) {
+    runBtn.disabled = false;
   }
 
   tbody.innerHTML =
@@ -1023,9 +1036,10 @@ function renderCircuitLabQubitTable() {
     rowsList
       .map((r) => {
         const val = existingOverrides[r.ticker] || "";
+        const posLabel = `q[${r.q}]` + (isEvenPlusIdx && r.role === "market_index" ? ` (Pos ${r.q + 1}/${n + 1})` : "");
         const roleTag = r.role === "market_index" ? ` <span class="badge badge-info">Market Index (Left RY)</span>` : ` <span class="hint">(Right RY)</span>`;
         return `<tr>
-          <td class="mono">q[${r.q}]</td>
+          <td class="mono">${posLabel}</td>
           <td class="mono"><strong>${r.ticker}</strong>${isEvenPlusIdx ? roleTag : ""}</td>
           <td class="mono">${r.beta}</td>
           <td class="mono">${r.price}</td>
@@ -1035,12 +1049,33 @@ function renderCircuitLabQubitTable() {
       .join("");
 }
 
+window.clAdjustStockCount = async function (delta) {
+  if (delta < 0 && state.tickers.length > 2) {
+    state.tickers.pop();
+  } else if (delta > 0) {
+    const candidate = (state.catalog || []).find((s) => s.status === "active" && !state.tickers.includes(s.ticker));
+    const fallbackPool = ["AAPL", "MSFT", "NVDA", "JPM", "LLY", "PG", "XOM", "CAT", "V", "KO"];
+    const nextTicker = candidate ? candidate.ticker : fallbackPool.find((t) => !state.tickers.includes(t));
+    if (nextTicker) state.tickers.push(nextTicker);
+  }
+  renderSelectedChips();
+  await refreshAnalytics();
+  renderCircuitLabQubitTable();
+};
+
 $("clTemplate")?.addEventListener("change", (e) => {
   $("clCustomQasmWrap").classList.toggle("hidden", e.target.value !== "custom_qasm");
   renderCircuitLabQubitTable();
 });
 
-$("benchmarkSelect")?.addEventListener("change", () => {
+$("benchmarkSelect")?.addEventListener("change", (e) => {
+  if ($("clMarketIndex")) $("clMarketIndex").value = e.target.value;
+  renderCircuitLabQubitTable();
+});
+
+$("clMarketIndex")?.addEventListener("change", async (e) => {
+  $("benchmarkSelect").value = e.target.value;
+  await refreshAnalytics();
   renderCircuitLabQubitTable();
 });
 
