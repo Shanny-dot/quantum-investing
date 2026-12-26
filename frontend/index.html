@@ -255,6 +255,12 @@
         <div class="grid-2">
           <div class="card">
             <h2>Portfolio Model &amp; Hard Constraints</h2>
+            <div class="info-panel" style="margin-bottom:12px">
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin:0;color:var(--text)">
+                <input id="requireBeta01" type="checkbox" checked style="width:auto" />
+                <span><strong>First Constraint:</strong> Only allow stocks with Financial Beta between <code>0</code> and <code>1</code> (stocks with &beta; &gt; 1 or &beta; &lt; 0 are excluded from the circuit)</span>
+              </label>
+            </div>
             <div class="form-grid">
               <div>
                 <label for="cardMode">Cardinality Rule</label>
@@ -526,6 +532,12 @@
           <div class="card">
             <h2>Select Quantum Circuit &amp; Inject Financial Beta</h2>
             <p class="hint">Select a circuit template (or paste OpenQASM 2/3 from IBM Quantum Composer), inject each stock's live O-UVC Financial Beta into rotation gates, and decode basis probabilities into stock values &amp; estimates.</p>
+            <div class="info-panel" style="margin-bottom:12px">
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin:0;color:var(--text)">
+                <input id="clRequireBeta01" type="checkbox" checked style="width:auto" />
+                <span><strong>First Constraint:</strong> Exclude stocks with Financial Beta &gt; 1 or not in <code>[0, 1]</code> (not taken or calculated in circuit)</span>
+              </label>
+            </div>
             <div class="form-grid">
               <div>
                 <label for="clTemplate">Circuit Selection</label>

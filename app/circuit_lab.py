@@ -108,17 +108,43 @@ def run_circuit_lab(
     stock_returns_df: pd.DataFrame,
 ) -> dict[str, Any]:
     """Build a beta-encoded quantum circuit, execute it, and decode stock values & predictions."""
-    tickers: list[str] = analytics_bundle["tickers"]
+    all_tickers: list[str] = analytics_bundle["tickers"]
+    stock_metrics_map = {m["ticker"]: m for m in analytics_bundle["stock_metrics"]}
+    excluded_by_beta: list[dict[str, Any]] = []
+
+    if req.require_stock_beta_0_to_1:
+        kept_indices: list[int] = []
+        for idx_t, t in enumerate(all_tickers):
+            b_val = stock_metrics_map[t].get("calculated_beta")
+            if b_val is not None and 0.0 <= float(b_val) <= 1.0:
+                kept_indices.append(idx_t)
+            else:
+                excluded_by_beta.append(
+                    {
+                        "ticker": t,
+                        "financial_beta": b_val,
+                        "reason": f"Financial Beta ({b_val if b_val is not None else 'undefined'}) is not between 0 and 1; excluded from circuit.",
+                    }
+                )
+        tickers = [all_tickers[i] for i in kept_indices]
+    else:
+        kept_indices = list(range(len(all_tickers)))
+        tickers = list(all_tickers)
+
     n = len(tickers)
     if n < 2:
-        raise ValueError("Select at least 2 stocks in the universe to run Circuit Lab.")
+        excl_msg = (
+            f" Excluded by Beta [0, 1] constraint: {', '.join(e['ticker'] for e in excluded_by_beta)}."
+            if excluded_by_beta
+            else ""
+        )
+        raise ValueError(f"Need at least 2 eligible stocks for the circuit (got {n}).{excl_msg}")
     if req.backend_target != "ibm_runtime" and n > settings.max_sim_qubits:
         raise ValueError(f"Universe size ({n}) exceeds max_sim_qubits={settings.max_sim_qubits}.")
 
-    stock_metrics_map = {m["ticker"]: m for m in analytics_bundle["stock_metrics"]}
-    mu = np.array(analytics_bundle["mu"], dtype=float)
-    sigma = np.array(analytics_bundle["sigma"], dtype=float)
-    corr = np.array(analytics_bundle["correlation_matrix"], dtype=float)
+    mu = np.array(analytics_bundle["mu"], dtype=float)[kept_indices]
+    sigma = np.array(analytics_bundle["sigma"], dtype=float)[np.ix_(kept_indices, kept_indices)]
+    corr = np.array(analytics_bundle["correlation_matrix"], dtype=float)[np.ix_(kept_indices, kept_indices)]
     betas_arr = np.array([stock_metrics_map[t]["calculated_beta"] or 1.0 for t in tickers], dtype=float)
     sectors = [stock_metrics_map[t].get("sector", "Unknown") for t in tickers]
     latest_prices = {t: float(stock_metrics_map[t]["latest_price"]) for t in tickers}
@@ -510,6 +536,8 @@ def run_circuit_lab(
         "circuit_depth": qc.depth(),
         "gate_counts": {str(k): int(v) for k, v in qc.count_ops().items()},
         "qubit_encodings": qubit_encodings,
+        "excluded_by_beta_constraint": excluded_by_beta,
+        "require_stock_beta_0_to_1": req.require_stock_beta_0_to_1,
         "gates": _extract_gate_columns(qc),
         "circuit_diagram_text": str(qc.draw(output="text", fold=100)),
         "qasm2_export": qasm2_str,

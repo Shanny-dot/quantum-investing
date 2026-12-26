@@ -413,6 +413,7 @@ function buildConstraintsPayload() {
   const optInt = (id) => ($(id).value.trim() ? parseInt($(id).value, 10) : null);
 
   return {
+    require_stock_beta_0_to_1: $("requireBeta01") ? $("requireBeta01").checked : false,
     exact_k: isExact ? parseInt($("exactK").value, 10) : null,
     min_k: !isExact ? parseInt($("minK").value, 10) : null,
     max_k: !isExact ? parseInt($("maxK").value, 10) : null,
@@ -984,8 +985,24 @@ function renderCircuitLabQubitTable() {
   });
 
   const isEvenPlusIdx = $("clTemplate")?.value === "even_stocks_market_index";
+  const enforceBeta01 = $("clRequireBeta01") ? $("clRequireBeta01").checked : false;
   const bench = $("benchmarkSelect")?.value || "SPY";
-  const n = state.tickers.length;
+
+  const circuitTickers = [];
+  const excludedBetaRows = [];
+  state.tickers.forEach((t) => {
+    const m = metricsMap[t];
+    const b = m ? m.calculated_beta : null;
+    if (enforceBeta01 && b != null && (b < 0 || b > 1)) {
+      excludedBetaRows.push(`${t} (${Number(b).toFixed(3)})`);
+    } else if (enforceBeta01 && m && b == null) {
+      excludedBetaRows.push(`${t} (N/A)`);
+    } else {
+      circuitTickers.push(t);
+    }
+  });
+
+  const n = circuitTickers.length;
 
   let rowsList = [];
   if (isEvenPlusIdx && n >= 2 && n % 2 === 0) {
@@ -995,7 +1012,7 @@ function renderCircuitLabQubitTable() {
         rowsList.push({ q, ticker: bench, role: "market_index", beta: "1.000", price: "Index" });
       } else {
         const sIdx = q < mid ? q : q - 1;
-        const t = state.tickers[sIdx];
+        const t = circuitTickers[sIdx];
         const m = metricsMap[t];
         rowsList.push({
           q,
@@ -1007,7 +1024,7 @@ function renderCircuitLabQubitTable() {
       }
     }
   } else {
-    rowsList = state.tickers.map((t, i) => {
+    rowsList = circuitTickers.map((t, i) => {
       const m = metricsMap[t];
       return {
         q: i,
@@ -1020,18 +1037,29 @@ function renderCircuitLabQubitTable() {
   }
 
   let warnRow = "";
+  if (excludedBetaRows.length) {
+    warnRow += `<tr><td colspan="5">
+      <div class="alert alert-ok" style="margin:0">
+        <strong>First Constraint (0 &le; Financial Beta &le; 1):</strong> Excluded from circuit (not taken or calculated): <span class="mono">${excludedBetaRows.join(", ")}</span>
+      </div>
+    </td></tr>`;
+  }
+
   const runBtn = $("clRunBtn");
   if (isEvenPlusIdx && (n < 2 || n % 2 !== 0)) {
     if (runBtn) runBtn.disabled = true;
-    warnRow = `<tr><td colspan="5">
+    warnRow += `<tr><td colspan="5">
       <div class="alert alert-warn" style="margin:0;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
-        <span><strong>Even Stocks Required:</strong> Pick an even number of stocks (2, 4, 6, 8...) + 1 Market Index at position (n/2)+1. Currently <strong>${n}</strong> stock(s) selected.</span>
+        <span><strong>Even Eligible Stocks Required:</strong> Pick an even number of eligible stocks (2, 4, 6...) + 1 Market Index at position (n/2)+1. Currently <strong>${n}</strong> eligible stock(s) in [0, 1].</span>
         <span style="display:flex;gap:6px">
-          <button type="button" class="btn btn-secondary btn-sm" onclick="clAdjustStockCount(1)">+ Add 1 Stock</button>
-          ${n > 2 ? `<button type="button" class="btn btn-secondary btn-sm" onclick="clAdjustStockCount(-1)">- Remove Last</button>` : ""}
+          <button type="button" class="btn btn-secondary btn-sm" onclick="clAdjustStockCount(1)">+ Add 1 Stock (Beta &le; 1)</button>
+          ${state.tickers.length > 2 ? `<button type="button" class="btn btn-secondary btn-sm" onclick="clAdjustStockCount(-1)">- Remove Last</button>` : ""}
         </span>
       </div>
     </td></tr>`;
+  } else if (n < 2) {
+    if (runBtn) runBtn.disabled = true;
+    warnRow += `<tr><td colspan="5"><div class="alert alert-err" style="margin:0">Need at least 2 stocks with Financial Beta in [0, 1] to build a circuit.</div></td></tr>`;
   } else if (runBtn) {
     runBtn.disabled = false;
   }
@@ -1055,11 +1083,17 @@ function renderCircuitLabQubitTable() {
 }
 
 window.clAdjustStockCount = async function (delta) {
+  const enforceBeta01 = $("clRequireBeta01") ? $("clRequireBeta01").checked : false;
   if (delta < 0 && state.tickers.length > 2) {
     state.tickers.pop();
   } else if (delta > 0) {
-    const candidate = (state.catalog || []).find((s) => s.status === "active" && !state.tickers.includes(s.ticker));
-    const fallbackPool = ["AAPL", "MSFT", "NVDA", "JPM", "LLY", "PG", "XOM", "CAT", "V", "KO"];
+    const candidate = (state.catalog || []).find(
+      (s) =>
+        s.status === "active" &&
+        !state.tickers.includes(s.ticker) &&
+        (!enforceBeta01 || (s.provider_beta != null && s.provider_beta >= 0 && s.provider_beta <= 1.0))
+    );
+    const fallbackPool = ["LLY", "PG", "XOM", "JNJ", "KO", "V", "BRK.B", "UNH", "NEE"];
     const nextTicker = candidate ? candidate.ticker : fallbackPool.find((t) => !state.tickers.includes(t));
     if (nextTicker) state.tickers.push(nextTicker);
   }
@@ -1067,6 +1101,16 @@ window.clAdjustStockCount = async function (delta) {
   await refreshAnalytics();
   renderCircuitLabQubitTable();
 };
+
+$("requireBeta01")?.addEventListener("change", (e) => {
+  if ($("clRequireBeta01")) $("clRequireBeta01").checked = e.target.checked;
+  renderCircuitLabQubitTable();
+});
+
+$("clRequireBeta01")?.addEventListener("change", (e) => {
+  if ($("requireBeta01")) $("requireBeta01").checked = e.target.checked;
+  renderCircuitLabQubitTable();
+});
 
 $("clTemplate")?.addEventListener("change", (e) => {
   $("clCustomQasmWrap").classList.toggle("hidden", e.target.value !== "custom_qasm");
@@ -1168,6 +1212,7 @@ $("clRunBtn")?.addEventListener("click", async () => {
       method: "POST",
       body: JSON.stringify({
         market_request: buildMarketRequest(),
+        require_stock_beta_0_to_1: $("clRequireBeta01") ? $("clRequireBeta01").checked : false,
         circuit_template: $("clTemplate").value,
         beta_encoding_mode: $("clBetaMode").value,
         target_financial_beta: parseFloat($("clTargetBeta").value || "1.0"),
@@ -1189,9 +1234,11 @@ $("clRunBtn")?.addEventListener("click", async () => {
       }),
     });
 
-    $("clStatusMsg").textContent = `Executed on ${res.backend_name} (${res.shots} shots, depth=${res.circuit_depth})${res.ibm_job_id ? ` | IBM Job: ${res.ibm_job_id}` : ""}.`;
+    const exclNames = (res.excluded_by_beta_constraint || []).map((e) => e.ticker);
+    const exclTxt = exclNames.length ? ` | Excluded (Beta not in [0,1]): ${exclNames.join(", ")}` : "";
+    $("clStatusMsg").textContent = `Executed on ${res.backend_name} (${res.shots} shots, depth=${res.circuit_depth})${exclTxt}${res.ibm_job_id ? ` | IBM Job: ${res.ibm_job_id}` : ""}.`;
     $("clResultsArea").classList.remove("hidden");
-    $("clDisclaimerBanner").textContent = `${res.disclaimer} (${res.encoding_formula})`;
+    $("clDisclaimerBanner").textContent = `${res.disclaimer} (${res.encoding_formula})${exclTxt}`;
 
     renderComposerSvg($("clSvgCircuitBox"), res.qubit_count, res.qubit_labels || state.tickers, res.gates);
 

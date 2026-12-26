@@ -125,6 +125,8 @@ class MarketDataRequest(BaseModel):
 
 
 class PortfolioConstraints(BaseModel):
+    # First constraint: exclude stocks whose Financial Beta is outside [0, 1] before circuit generation
+    require_stock_beta_0_to_1: bool = False
     # Cardinality: either exact K or [min_k, max_k]
     exact_k: Optional[int] = Field(default=3, ge=1)
     min_k: Optional[int] = Field(default=None, ge=1)
@@ -224,7 +226,8 @@ class BetaEncodingMode(str, Enum):
 
 class CircuitLabRequest(BaseModel):
     market_request: MarketDataRequest
-    circuit_template: CircuitTemplate = CircuitTemplate.RY_CNOT_COMPOSER
+    require_stock_beta_0_to_1: bool = False
+    circuit_template: CircuitTemplate = CircuitTemplate.EVEN_STOCKS_MARKET_INDEX
     beta_encoding_mode: BetaEncodingMode = BetaEncodingMode.TARGET_BETA_TILT
     target_financial_beta: float = Field(default=1.0, gt=0.0, le=5.0)
     beta_scale: float = Field(default=0.6, ge=-3.14, le=3.14)

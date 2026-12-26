@@ -164,3 +164,36 @@ def test_qaoa_with_middle_market_index_qubit_even_stocks():
             odd_analytics,
             odd_rets,
         )
+
+
+def test_qaoa_first_constraint_beta_0_to_1_excludes_high_beta_from_circuit():
+    mkt_req = MarketDataRequest(
+        tickers=["AAPL", "NVDA", "PG", "LLY"],
+        benchmark="SPY",
+        period=HistoricalPeriod.ONE_YEAR,
+    )
+    bundle = fetch_aligned_market_data(mkt_req)
+    analytics = compute_universe_analytics(bundle, return_method=ReturnMethod.SIMPLE, risk_free_rate=0.04)
+    stock_rets = compute_returns(bundle["prices_df"], ReturnMethod.SIMPLE)
+    constraints = PortfolioConstraints(require_stock_beta_0_to_1=True, exact_k=2, risk_aversion_lambda=0.5)
+
+    res = run_optimization_job(
+        OptimizationRequest(
+            market_request=mkt_req,
+            constraints=constraints,
+            solver_type=SolverType.QAOA_STATEVECTOR,
+            qaoa_depth_p=1,
+            shots=256,
+            include_market_index_qubit=True,
+        ),
+        bundle,
+        analytics,
+        stock_rets,
+    )
+    # Only PG & LLY pass 0 <= beta <= 1 (+1 SPY index = 3 qubits); AAPL & NVDA excluded before circuit build
+    assert res["provenance"]["eligible_tickers"] == ["PG", "LLY"]
+    assert "AAPL" in res["provenance"]["ineligible_by_constraints"]
+    assert "NVDA" in res["provenance"]["ineligible_by_constraints"]
+    assert res["qubo_summary"]["total_qubits"] == 3
+    assert res["qubo_summary"]["qubit_labels"] == ["PG", "SPY (Index)", "LLY"]
+    assert res["best_observed_candidate"]["selected_tickers"] == ["PG", "LLY"]

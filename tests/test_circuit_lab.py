@@ -124,6 +124,16 @@ def test_even_stocks_plus_market_index_hub_circuit(monkeypatch):
     assert body["market_index_qubit"] == 2
     assert body["market_index_position_1based"] == 3  # (4/2) + 1 = 3rd qubit
     assert body["qubit_labels"] == ["AAPL", "MSFT", "SPY (Index)", "PG", "JPM"]
+    assert len(body["basis_probabilities"]) == 32  # 2^5 = 32 basis states
+    assert len(body["stock_predictions"]) == 5
+    assert body["stock_predictions"][2]["role"] == "market_index"
+    # Verify SPY q[2] has RY on left of CNOTs and all 4 stock qubits have RY strictly to the right of their CNOT
+    gates = body["gates"]
+    assert gates[0]["name"] == "RY" and gates[0]["qubits"] == [2]
+    cx_pos = {g["qubits"][1]: idx for idx, g in enumerate(gates) if g["name"] == "CX"}
+    ry_pos = {g["qubits"][0]: idx for idx, g in enumerate(gates) if g["name"] == "RY"}
+    for stock_q in (0, 1, 3, 4):
+        assert ry_pos[stock_q] > cx_pos[stock_q]
 
     # Also verify DIA benchmark works as middle Market Index for 2 stocks => 3 qubits, pos (2/2)+1 = 2 (q[1])
     dia_res = client.post(
@@ -140,13 +150,28 @@ def test_even_stocks_plus_market_index_hub_circuit(monkeypatch):
     assert dia_body["market_index_qubit"] == 1
     assert dia_body["market_index_position_1based"] == 2
     assert dia_body["qubit_labels"] == ["AAPL", "DIA (Index)", "NVDA"]
-    assert len(body["basis_probabilities"]) == 32  # 2^5 = 32 basis states
-    assert len(body["stock_predictions"]) == 5
-    assert body["stock_predictions"][2]["role"] == "market_index"
-    # Verify SPY q[2] has RY on left of CNOTs and all 4 stock qubits have RY strictly to the right of their CNOT
-    gates = body["gates"]
-    assert gates[0]["name"] == "RY" and gates[0]["qubits"] == [2]
-    cx_pos = {g["qubits"][1]: idx for idx, g in enumerate(gates) if g["name"] == "CX"}
-    ry_pos = {g["qubits"][0]: idx for idx, g in enumerate(gates) if g["name"] == "RY"}
-    for stock_q in (0, 1, 3, 4):
-        assert ry_pos[stock_q] > cx_pos[stock_q]
+
+
+def test_first_constraint_excludes_beta_outside_0_to_1_from_circuit(monkeypatch):
+    monkeypatch.delenv("OUVC_ACCESS_PASSWORD", raising=False)
+    # AAPL and NVDA have Beta > 1; PG and LLY have Beta in [0, 1].
+    # With require_stock_beta_0_to_1=True, AAPL and NVDA must NOT enter the circuit or calculations.
+    res = client.post(
+        "/api/circuit-lab/run",
+        json={
+            "market_request": {"tickers": ["AAPL", "NVDA", "PG", "LLY"], "benchmark": "SPY", "provider": "local_research", "period": "1y"},
+            "require_stock_beta_0_to_1": True,
+            "circuit_template": "even_stocks_market_index",
+            "shots": 256,
+        },
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["qubit_count"] == 3  # 2 eligible stocks (PG, LLY) + 1 SPY index
+    assert body["qubit_labels"] == ["PG", "SPY (Index)", "LLY"]
+    assert len(body["basis_probabilities"]) == 8  # 2^3 = 8 basis states
+    excluded_tickers = {e["ticker"] for e in body["excluded_by_beta_constraint"]}
+    assert excluded_tickers == {"AAPL", "NVDA"}
+    for sp in body["stock_predictions"]:
+        assert sp["ticker"] not in {"AAPL", "NVDA"}
+        assert 0.0 <= sp["financial_beta"] <= 1.0

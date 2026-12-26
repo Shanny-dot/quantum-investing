@@ -28,6 +28,12 @@ def validate_constraints_feasibility(
     for m in stock_metrics:
         t = m["ticker"]
         reasons: list[str] = []
+        beta_val = m.get("calculated_beta")
+        # First constraint: only include stocks with 0 <= Financial Beta <= 1
+        if constraints.require_stock_beta_0_to_1:
+            if beta_val is None or beta_val < 0.0 or beta_val > 1.0:
+                b_str = f"{beta_val:.4f}" if beta_val is not None else "undefined"
+                reasons.append(f"Financial Beta ({b_str}) is not between 0 and 1")
         if t in excluded_set:
             reasons.append("In excluded tickers list")
         if constraints.max_stock_volatility is not None and m["annualized_volatility"] > constraints.max_stock_volatility:
@@ -165,13 +171,16 @@ def evaluate_candidate_feasibility(
         betas: list[float] = []
         for t in selected:
             m = stock_metrics_map[t]
+            b_val = m.get("calculated_beta")
+            if constraints.require_stock_beta_0_to_1 and (b_val is None or b_val < 0.0 or b_val > 1.0):
+                b_str = f"{b_val:.4f}" if b_val is not None else "undefined"
+                violations.append(f"{t} Financial Beta ({b_str}) is not in [0, 1]")
             if constraints.max_stock_volatility is not None and m["annualized_volatility"] > constraints.max_stock_volatility:
                 violations.append(f"{t} volatility {m['annualized_volatility']:.2%} > {constraints.max_stock_volatility:.2%}")
             if constraints.min_avg_daily_volume_m is not None and (m.get("avg_daily_dollar_vol_m") or 0.0) < constraints.min_avg_daily_volume_m:
                 violations.append(f"{t} liquidity below min ${constraints.min_avg_daily_volume_m:.2f}M")
             if constraints.min_market_cap_b is not None and (m.get("market_cap_usd_b") or 0.0) < constraints.min_market_cap_b:
                 violations.append(f"{t} market cap below min ${constraints.min_market_cap_b:.1f}B")
-            b_val = m.get("calculated_beta")
             betas.append(float(b_val) if b_val is not None else 1.0)
         avg_beta = sum(betas) / k_sel
         if constraints.max_portfolio_beta is not None and avg_beta > constraints.max_portfolio_beta + 1e-9:
