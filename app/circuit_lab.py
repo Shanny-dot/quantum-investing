@@ -159,20 +159,16 @@ def run_circuit_lab(
     # Build the selected Circuit
     if req.circuit_template == CircuitTemplate.RY_CNOT_COMPOSER:
         qc = QuantumCircuit(n, name="O-UVC_Composer_RY_CNOT")
-        # Layer 1: Financial Beta RY rotations (mirroring IBM Composer RY + CNOT structure)
-        for i in range(n):
+        # Only the middle qubit receives RY to the left of the blue CNOT gates;
+        # all other qubits receive their Financial-Beta RY rotation to the right of their CNOT.
+        mid = n // 2
+        qc.ry(thetas[mid], mid)
+        for i in range(mid - 1, -1, -1):
+            qc.cx(i + 1, i)
             qc.ry(thetas[i], i)
-        # Entangling CNOT topology: hub from qubit 1 (or 0) across neighbors like Composer screenshot
-        if n >= 3:
-            qc.cx(1, 0)
-            for i in range(1, n - 1):
-                qc.cx(i, i + 1)
-        elif n == 2:
-            qc.cx(0, 1)
-        # Layer 2: Tuned RY rotations incorporating beta + QAOA beta mixer tilt
-        for i in range(n):
-            second_theta = float(np.clip(thetas[i] * 0.8 + req.qaoa_beta_angle * 0.35, 0.05, math.pi - 0.05))
-            qc.ry(second_theta, i)
+        for i in range(mid + 1, n):
+            qc.cx(i - 1, i)
+            qc.ry(thetas[i], i)
 
     elif req.circuit_template == CircuitTemplate.BETA_RISK_COUPLED:
         qc = QuantumCircuit(n, name="O-UVC_Beta_Risk_Coupled")

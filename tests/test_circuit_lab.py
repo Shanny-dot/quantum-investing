@@ -43,6 +43,17 @@ def test_circuit_lab_composer_and_risk_coupled_and_qaoa(monkeypatch):
             assert sp["est_5d_band_low"] <= sp["est_5d_mid_price"] <= sp["est_5d_band_high"]
             assert 0.0 <= sp["quantum_selection_prob"] <= 1.0
 
+        if template == "ry_cnot_composer":
+            # Only middle qubit q[1] has RY to the left of blue CNOT; q[0] and q[2] have RY to the right
+            gates = body["gates"]
+            assert body["gate_counts"].get("ry") == 3
+            assert gates[0]["name"] == "RY" and gates[0]["qubits"] == [1]
+            cx_pos = {g["qubits"][1]: idx for idx, g in enumerate(gates) if g["name"] == "CX"}
+            ry_pos = {g["qubits"][0]: idx for idx, g in enumerate(gates) if g["name"] == "RY"}
+            assert ry_pos[1] < cx_pos[0]
+            assert ry_pos[0] > cx_pos[0]
+            assert ry_pos[2] > cx_pos[2]
+
 
 def test_circuit_lab_custom_qasm3_and_theta_override(monkeypatch):
     monkeypatch.delenv("OUVC_ACCESS_PASSWORD", raising=False)
